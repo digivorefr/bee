@@ -218,7 +218,7 @@ final class UpdateModel {
             phase = .installed(release)
             guard restartsAfterInstall else { return }
             try UpdateInstaller.openAfterExit(of: ProcessInfo.processInfo.processIdentifier, app: app)
-            NSApp.terminate(nil)
+            AppDelegate.quit()
         } catch {
             let wasCancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             phase = wasCancelled ? .available(release) : .failed(message: Self.describe(error), release: release)

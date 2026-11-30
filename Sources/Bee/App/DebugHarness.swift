@@ -462,8 +462,7 @@ enum DebugHarness {
         case "sidebarshot":
             await sidebarSnapshot(to: argument, model: model)
         case "quit":
-            await model.saveNow()
-            exit(0)
+            AppDelegate.quit()
         default:
             log("unknown step \(step)")
         }

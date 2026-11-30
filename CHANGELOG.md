@@ -2,6 +2,12 @@
 
 What changed in each version of Bee, newest first. The first version listed is the version the application is built as, and Bee shows this file under Help › What's New in Bee.
 
+## 1.4.1 — 2026-11-30
+
+### Fixed
+
+- Bee no longer stops responding when it restarts after installing an update. The fix works from this version on: the update that brought it may still have frozen Bee, with the new version already in place once it was forced to quit.
+
 ## 1.4.0 — 2026-11-30
 
 ### Changed

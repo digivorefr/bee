@@ -58,6 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// Quits Bee from code, a task included. `terminate` waits for the save below, which runs on the main
+    /// queue: called from a task or any block of the main queue, it would hold that queue and wait forever.
+    /// Deferred to the run loop, it holds nothing.
+    static func quit() {
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
+    }
+
     /// Flushes pending changes to disk before the process exits.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model = Self.model else { return .terminateNow }
