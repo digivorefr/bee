@@ -92,6 +92,28 @@ public final class EncryptedFileVault: SecretVault {
         }
     }
 
+    public func seal(_ plaintext: Data, context: String) throws -> Data {
+        try state.withLock { state in
+            let key = try unlockedKey(&state)
+            // The vault file says a key exists: without it, a lost key is never silently replaced by a new
+            // one while files sealed with the old one are still there.
+            if !FileManager.default.fileExists(atPath: fileURL.path) {
+                do {
+                    try SecureFile.write(Self.seal(state.secrets, with: key), to: fileURL)
+                } catch let error as FileFailure {
+                    throw VaultError.io(error.message)
+                }
+            }
+            return try SealedDocument.seal(plaintext, with: key, context: context)
+        }
+    }
+
+    public func open(_ sealed: Data, context: String) throws -> Data {
+        try state.withLock { state in
+            try SealedDocument.open(sealed, with: unlockedKey(&state), context: context)
+        }
+    }
+
     // MARK: Key lifecycle
 
     /// Returns the key, unlocking first when needed. Called with the lock held.
@@ -210,12 +232,23 @@ public final class EncryptedFileVault: SecretVault {
 
 // MARK: - In-memory vault
 
-/// A vault that keeps values in memory only. For tests and previews.
+/// A vault that keeps values in memory only. For tests and previews. Files are sealed for real, with a key
+/// every in-memory vault of the process shares: what one seals, another opens.
 public final class InMemoryVault: SecretVault {
+    private static let processKey = SymmetricKey(size: .bits256)
+
     private let storage: Mutex<[UUID: String]>
 
     public init(secrets: [UUID: String] = [:]) {
         storage = Mutex(secrets.filter { !$0.value.isEmpty })
+    }
+
+    public func seal(_ plaintext: Data, context: String) throws -> Data {
+        try SealedDocument.seal(plaintext, with: Self.processKey, context: context)
+    }
+
+    public func open(_ sealed: Data, context: String) throws -> Data {
+        try SealedDocument.open(sealed, with: Self.processKey, context: context)
     }
 
     public func secret(for id: UUID) throws -> String? {

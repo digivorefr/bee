@@ -397,4 +397,24 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
         scratchRequests.forEachSecret(body)
         forks.forEachSecret(body)
     }
+
+    /// Makes secret every plain variable (of an environment, a collection or the globals) named like a
+    /// credential that holds a value of its own, not a `{{placeholder}}`. Returns them as "NAME (where)".
+    public mutating func secureCredentialVariables() -> [String] {
+        var secured: [String] = []
+        func secure(_ variables: inout [Variable], in place: String) {
+            for index in variables.indices {
+                let variable = variables[index]
+                let value = variable.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !variable.isSecret, !value.isEmpty, value.wholeMatch(of: /\{\{[^{}]+\}\}/) == nil,
+                      CredentialHeuristics.looksSensitive(name: variable.name) else { continue }
+                variables[index].isSecret = true
+                secured.append("\(variable.name) (\(place))")
+            }
+        }
+        for index in environments.indices { secure(&environments[index].variables, in: environments[index].name) }
+        for index in collections.indices { secure(&collections[index].variables, in: collections[index].name) }
+        secure(&globals, in: "Globals")
+        return secured
+    }
 }

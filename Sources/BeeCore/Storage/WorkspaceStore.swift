@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Whether secret values can currently be read from and written to the vault.
@@ -24,12 +25,17 @@ public struct LoadedWorkspace: Sendable {
     }
 }
 
-/// Persists the workspace as JSON files and its secret values in the vault.
+/// Persists the workspace as files sealed with the key of the vault, and its secret values in the vault.
 ///
 /// Layout: `workspace.json` (orders, globals, active environment, scratch requests, forks),
 /// `collections/<id>.json`, `environments/<id>.json`, `history.json`, `settings.json`.
-/// No JSON file ever holds a secret value: the models do not encode them, and the store sends
-/// them to the vault only.
+/// Every file but `settings.json`, which holds no value, is sealed (AES-256-GCM) with the vault key, which
+/// the Keychain gives Bee alone: a program that reads the data folder learns nothing from them. A file an
+/// earlier version wrote in clear is read, then sealed in place. No file holds a secret value either: the
+/// models do not encode them, and the store sends them to the vault only.
+///
+/// Without the key nothing is opened and nothing is written: the workspace then held is missing what
+/// could not be opened, and writing it would replace the files that hold it.
 public actor WorkspaceStore {
     private struct Manifest: Codable {
         var version = 1
@@ -74,6 +80,12 @@ public actor WorkspaceStore {
 
     private var history: [HistoryEntry]?
     private var didRestrictDirectories = false
+    /// What each sealed file holds in clear, as a digest: a file is written again only when that changes.
+    private var written: [String: SHA256.Digest] = [:]
+    /// The sealed files left closed because the key could not be had, by path.
+    private var sealedUnread: Set<String> = []
+    /// True when `workspace.json` is sealed but would not open: it is never written over.
+    private var manifestUnreadable = false
     /// Slot ids found in files moved aside, by file path.
     private var quarantinedSlots: [String: Set<UUID>] = [:]
     /// Names of document files that exist but could not be read or moved aside at load. They are
@@ -102,12 +114,19 @@ public actor WorkspaceStore {
     /// and an unreadable vault leaves the secret values empty with `vaultState` locked.
     public func load() -> LoadedWorkspace {
         var warnings: [String] = []
+        sealedUnread = []
+        unreadableDocuments = []
+        manifestUnreadable = false
+        history = nil
+        // The key first: without it no sealed file opens, and none is touched.
+        let secrets = openVault()
         let collectionFiles = documentFiles(in: collectionsDirectory)
         let environmentFiles = documentFiles(in: environmentsDirectory)
         let isFirstLaunch = !FileManager.default.fileExists(atPath: workspaceFile.path)
             && collectionFiles.isEmpty && environmentFiles.isEmpty
 
         let manifest = decode(Manifest.self, at: workspaceFile, warnings: &warnings) ?? Manifest()
+        if unreadableDocuments.contains(workspaceFile.lastPathComponent) { manifestUnreadable = true }
         var workspace = Workspace(
             collections: loadDocuments(
                 Collection.self, kind: "collection", order: manifest.collectionOrder,
@@ -131,7 +150,7 @@ public actor WorkspaceStore {
                 workspace.scratchRequests.append(request)
             }
         }
-        vaultState = hydrate(&workspace)
+        if let secrets { hydrate(&workspace, from: secrets) }
         return LoadedWorkspace(
             workspace: workspace, vaultState: vaultState, warnings: warnings, isFirstLaunch: isFirstLaunch
         )
@@ -147,6 +166,11 @@ public actor WorkspaceStore {
     /// - Parameter secretsHydrated: false when `workspace` was captured while the vault was locked.
     ///   Its secret slots are blank, so the vault is left untouched even if it was unlocked since.
     public func save(_ workspace: Workspace, secretsHydrated: Bool = true) throws {
+        // Without the key nothing can be sealed, and a workspace captured then lacks what could not be opened.
+        guard vaultState == .unlocked, secretsHydrated, sealedUnread.isEmpty else { return }
+        guard !manifestUnreadable else {
+            throw FileFailure("workspace.json could not be decrypted, so Bee saves nothing rather than replace it.")
+        }
         try prepareDirectories()
 
         var collectionNames: Set<String> = []
@@ -174,7 +198,6 @@ public actor WorkspaceStore {
         try removeDocuments(in: collectionsDirectory, except: collectionNames.union(unreadableDocuments))
         try removeDocuments(in: environmentsDirectory, except: environmentNames.union(unreadableDocuments))
 
-        guard vaultState == .unlocked, secretsHydrated else { return }
         var secrets = workspace.secretSlots().filter { !$0.value.isEmpty }
         // A file that could not be read may hold secret slots nobody can list: prune nothing.
         if !unreadableDocuments.isEmpty {
@@ -182,10 +205,11 @@ public actor WorkspaceStore {
                 secrets[id] = value
             }
         }
-        // A file moved aside may be repaired and put back: keep the secrets it refers to.
+        // A file moved aside may be repaired and put back: keep the secrets it refers to, all of them when
+        // one of those files is sealed and does not open.
         let quarantined = quarantinedSlotIDs()
-        if !quarantined.isEmpty {
-            for (id, value) in try vault.allSecrets() where quarantined.contains(id) && secrets[id] == nil {
+        if quarantined?.isEmpty != true {
+            for (id, value) in try vault.allSecrets() where quarantined?.contains(id) != false && secrets[id] == nil {
                 secrets[id] = value
             }
         }
@@ -196,8 +220,13 @@ public actor WorkspaceStore {
     /// A slot filled in while the vault was locked keeps its value.
     /// - Returns: the workspace (unchanged when the vault is still locked) and the new state.
     public func unlockVault(hydrating workspace: Workspace) -> (workspace: Workspace, state: VaultState) {
+        // Files left sealed while the key was missing: everything is read again, now that it may be there.
+        if !sealedUnread.isEmpty {
+            let reloaded = load()
+            return (vaultState == .unlocked ? reloaded.workspace : workspace, vaultState)
+        }
         var hydrated = workspace
-        vaultState = hydrate(&hydrated)
+        if let secrets = openVault() { hydrate(&hydrated, from: secrets) }
         return (hydrated, vaultState)
     }
 
@@ -206,12 +235,13 @@ public actor WorkspaceStore {
     /// The saved settings, or the defaults when none were saved.
     public func loadSettings() -> AppSettings {
         var warnings: [String] = []
-        return decode(AppSettings.self, at: settingsFile, warnings: &warnings) ?? AppSettings()
+        return decode(AppSettings.self, at: settingsFile, isSealed: false, warnings: &warnings) ?? AppSettings()
     }
 
+    /// Settings hold no value of the person's: they stay readable, and are read without the key.
     public func saveSettings(_ settings: AppSettings) throws {
         try prepareDirectories()
-        try write(settings, to: settingsFile)
+        try write(settings, to: settingsFile, isSealed: false)
     }
 
     // MARK: History
@@ -221,8 +251,15 @@ public actor WorkspaceStore {
         if let history { return history }
         var warnings: [String] = []
         let loaded = decode([HistoryEntry].self, at: historyFile, warnings: &warnings) ?? []
-        history = loaded
+        // Kept only once it could be opened: otherwise it is read again when asked again.
+        if historyIsWritable { history = loaded }
         return loaded
+    }
+
+    /// False while the history cannot be opened: writing would replace it.
+    private var historyIsWritable: Bool {
+        vaultState == .unlocked && !sealedUnread.contains(historyFile.path)
+            && !unreadableDocuments.contains(historyFile.lastPathComponent)
     }
 
     /// Puts the entry first and drops the oldest entries beyond `limit`.
@@ -242,6 +279,7 @@ public actor WorkspaceStore {
     }
 
     private func saveHistory(_ entries: [HistoryEntry]) throws {
+        guard historyIsWritable else { return }
         try prepareDirectories()
         try write(entries, to: historyFile)
         history = entries
@@ -249,51 +287,69 @@ public actor WorkspaceStore {
 
     // MARK: Secrets
 
-    /// Fills the empty secret slots from the vault and reports whether the vault could be read.
-    private func hydrate(_ workspace: inout Workspace) -> VaultState {
+    /// Reads the vault, which unlocks the key, and notes whether it could. `nil` when it could not.
+    private func openVault() -> [UUID: String]? {
         do {
             let secrets = try vault.allSecrets()
-            workspace.forEachSecret { id, value in
-                if value.isEmpty, let stored = secrets[id] { value = stored }
-            }
-            return .unlocked
+            vaultState = .unlocked
+            return secrets
         } catch let error as VaultError {
-            return .locked(reason: Self.reason(for: error))
+            vaultState = .locked(reason: Self.reason(for: error))
         } catch {
-            return .locked(reason: "Your saved secrets could not be read. \(error.localizedDescription)")
+            vaultState = .locked(reason: "Your data could not be decrypted. \(error.localizedDescription)")
+        }
+        return nil
+    }
+
+    /// Fills the empty secret slots from the vault.
+    private func hydrate(_ workspace: inout Workspace, from secrets: [UUID: String]) {
+        workspace.forEachSecret { id, value in
+            if value.isEmpty, let stored = secrets[id] { value = stored }
         }
     }
 
     private static func reason(for error: VaultError) -> String {
         switch error {
         case .accessDenied:
-            "Bee was not allowed to read its key from the Keychain, so your saved secrets stay locked."
+            "Bee was not allowed to read its key from the Keychain, so your data stays locked."
         case .keyMissing:
-            "The key that protects your saved secrets is no longer in the Keychain, so they cannot be decrypted."
+            "The key that protects your data is no longer in the Keychain, so it cannot be decrypted."
         case .corrupted:
-            "The secret vault is damaged or was encrypted with another key, so your saved secrets cannot be read."
+            "The secret vault is damaged or was encrypted with another key, so your data cannot be read."
         case .keychain(_, let message):
-            "The Keychain reported an error, so your saved secrets stay locked. \(message)"
+            "The Keychain reported an error, so your data stays locked. \(message)"
         case .io(let message):
             "The secret vault file could not be read. \(message)"
         }
     }
 
-    /// The slot ids mentioned by the files moved aside that are still in the data directory.
-    private func quarantinedSlotIDs() -> Set<UUID> {
+    /// The slot ids mentioned by the files moved aside that are still in the data directory. `nil` when one
+    /// of them is sealed and does not open: what it mentions cannot be told.
+    private func quarantinedSlotIDs() -> Set<UUID>? {
         var current: [String: Set<UUID>] = [:]
+        var isUnknown = false
         for folder in [directory, collectionsDirectory, environmentsDirectory] {
             for name in fileNames(in: folder) where name.contains(Self.corruptMarker) {
                 let url = folder.appendingPathComponent(name)
                 if let known = quarantinedSlots[url.path] {
                     current[url.path] = known
                 } else if let data = try? Data(contentsOf: url) {
-                    current[url.path] = Self.identifiers(in: String(decoding: data, as: UTF8.self))
+                    // A sealed one opens under the name it was sealed as, before it was moved aside.
+                    let original = String(name[..<(name.range(of: Self.corruptMarker)?.lowerBound ?? name.endIndex)])
+                    let context = folder == directory ? original : "\(folder.lastPathComponent)/\(original)"
+                    let opened = SealedDocument.isSealed(data) ? try? vault.open(data, context: context) : data
+                    let text = String(decoding: opened ?? Data(), as: UTF8.self)
+                    // Sealed and closed, or a sealed file cut short: nothing tells what it mentions.
+                    if opened == nil || text.contains(SealedDocument.marker) {
+                        isUnknown = true
+                    } else {
+                        current[url.path] = Self.identifiers(in: text)
+                    }
                 }
             }
         }
         quarantinedSlots = current
-        return current.values.reduce(into: Set<UUID>()) { $0.formUnion($1) }
+        return isUnknown ? nil : current.values.reduce(into: Set<UUID>()) { $0.formUnion($1) }
     }
 
     private static func identifiers(in text: String) -> Set<UUID> {
@@ -313,11 +369,23 @@ public actor WorkspaceStore {
         didRestrictDirectories = true
     }
 
-    /// Writes the value unless the file already holds exactly that content.
-    private func write(_ value: some Encodable, to url: URL) throws {
+    /// Writes the value, sealed unless told otherwise, unless the file already holds exactly that content.
+    private func write(_ value: some Encodable, to url: URL, isSealed: Bool = true) throws {
         let data = try encoder.encode(value)
-        if let existing = try? Data(contentsOf: url), existing == data { return }
-        try SecureFile.write(data, to: url)
+        guard isSealed else {
+            if let existing = try? Data(contentsOf: url), existing == data { return }
+            try SecureFile.write(data, to: url)
+            return
+        }
+        try seal(data, to: url)
+    }
+
+    /// Seals `plaintext` into the file, unless it already holds that.
+    private func seal(_ plaintext: Data, to url: URL) throws {
+        let digest = SHA256.hash(data: plaintext)
+        guard written[url.path] != digest else { return }
+        try SecureFile.write(vault.seal(plaintext, context: relativeName(of: url)), to: url)
+        written[url.path] = digest
     }
 
     private func fileNames(in folder: URL) -> [String] {
@@ -337,6 +405,7 @@ public actor WorkspaceStore {
     private func removeDocuments(in folder: URL, except kept: Set<String>) throws {
         for (_, url) in documentFiles(in: folder) where !kept.contains(url.lastPathComponent) {
             try SecureFile.remove(url)
+            written[url.path] = nil
         }
     }
 
@@ -362,8 +431,12 @@ public actor WorkspaceStore {
         return documents
     }
 
-    /// Decodes a file. A missing file is `nil`; an undecodable one is moved aside and reported.
-    private func decode<Value: Decodable>(_ type: Value.Type, at url: URL, warnings: inout [String]) -> Value? {
+    /// Decodes a file, opening it first when it is sealed. A missing file is `nil`; an undecodable one is
+    /// moved aside and reported; a sealed one that does not open is left as it is. A file an earlier version
+    /// wrote in clear is sealed in place once read.
+    private func decode<Value: Decodable>(
+        _ type: Value.Type, at url: URL, isSealed: Bool = true, warnings: inout [String]
+    ) -> Value? {
         let name = relativeName(of: url)
         let data: Data
         do {
@@ -374,8 +447,34 @@ public actor WorkspaceStore {
             unreadableDocuments.insert(url.lastPathComponent)
             return nil
         }
+        var plaintext = data
+        let wasSealed = isSealed && SealedDocument.isSealed(data)
+        if wasSealed {
+            guard vaultState == .unlocked else {
+                sealedUnread.insert(url.path)
+                return nil
+            }
+            do {
+                plaintext = try vault.open(data, context: name)
+            } catch {
+                warnings.append("\(name) could not be decrypted: it was sealed with another key, or altered. Bee leaves it as it is.")
+                unreadableDocuments.insert(url.lastPathComponent)
+                return nil
+            }
+        }
         do {
-            return try decoder.decode(type, from: data)
+            let value = try decoder.decode(type, from: plaintext)
+            if wasSealed {
+                written[url.path] = SHA256.hash(data: plaintext)
+            } else if isSealed, vaultState == .unlocked {
+                // Written in clear by an earlier version: sealed in place, byte for byte as it was.
+                do {
+                    try seal(plaintext, to: url)
+                } catch {
+                    warnings.append("\(name) could not be encrypted. \(error.localizedDescription)")
+                }
+            }
+            return value
         } catch {
             if let aside = moveAside(url) {
                 warnings.append("\(name) could not be read and was moved aside as \(aside).")

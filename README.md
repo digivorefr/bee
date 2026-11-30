@@ -38,6 +38,8 @@ The app is written to `dist/Bee.app` (ad-hoc signed). Tests: `swift test`.
 
 `~/Library/Application Support/Bee/`: `workspace.json`, `collections/`, `environments/`, `history.json`, `settings.json`, `secrets.vault`. The collection files meant to be shared are in `~/Documents/Bee/`.
 
+Every one of these files but `settings.json` (which holds no value) is sealed with AES-256-GCM under the vault key, each bound to its own name: the values of variables, requests, drafts, forks and history cannot be read from the folder, by a person or by a program, AI agents included. Only Bee gets the key from the Keychain without asking; any other program that asks for it makes macOS ask you first. A file written in clear by Bee 1.3 or earlier is sealed in place the first time it is read; copies made before that (backups, Time Machine) still hold what it held. Without the key nothing opens and nothing is written, so a lost key loses the workspace, not only its secrets; the collection files in `~/Documents/Bee` still hold the collections, without their values.
+
 ## Variables
 
 - `{{name}}` anywhere in a request is replaced by the variable of that name: the active environment first, then the collection, then the globals.
@@ -47,7 +49,7 @@ The app is written to `dist/Bee.app` (ad-hoc signed). Tests: `swift test`.
 
 - Each collection has a file in `~/Documents/Bee` (Settings › Collections chooses another folder), written as a Postman Collection v2.1 document and kept up to date as the collection changes. There is no export step: the file can be sent, committed with the code it describes, or opened in Postman.
 - A file dropped in the folder becomes a collection; a file edited elsewhere is read again within two seconds, and Bee says which collection changed. Bee puts a file in its own form when it first reads it: identifiers are added, so that the same file always names the same requests, and secret values are taken out. A file written again by another tool (a Postman export, without identifiers or with its own) still names the requests Bee holds, by their names and places; a request renamed there is a new one. An identifier names one request in all of Bee: a file that repeats one gets a new one.
-- What the file holds: the tree in the order arranged by hand (sorting a collection by name changes what Bee shows, not the file), the requests, their scripts, the names of the variables. What it never holds: a secret value (the row is written with an empty value and `"beeSecret": true`) and the value of a variable. Those stay on this Mac: variables in Bee's own store, secrets in the vault. In a file Bee wrote (`"beeSecrets": "marked"` in `info`), only the marked rows are secrets; in a file of another tool, a row named like a credential is taken for one.
+- What the file holds: the tree in the order arranged by hand (sorting a collection by name changes what Bee shows, not the file), the requests, their scripts, the names of the variables. What it never holds: a secret value (the row is written with an empty value and `"beeSecret": true`) and the value of a variable. Those stay on this Mac, encrypted: variables in Bee's own sealed files, secrets in the vault. In a file Bee wrote (`"beeSecrets": "marked"` in `info`), only the marked rows are secrets; in a file of another tool, a row named like a credential is taken for one.
 - Bee writes only what it changed. A part of a request the file already says, and what Bee does not model (saved responses, an authorization of a kind Bee cannot send, the description of a row), is left as it was written.
 - Bee keeps each file as it last wrote or read it (`collection-files.known/` in its data folder). That copy tells a change made in the file from a change made in Bee that has not reached the file yet: only the first is taken in, part by part, folder by folder and variable by variable, so both stand. When both changed the same part of a request, the file wins. What neither side deleted is never lost: a request moved into a folder the other side deleted comes back at the top. Without that copy (another folder is chosen, Bee's data was lost), the file wins where the two differ and nothing held in Bee is removed.
 - A file someone changed since Bee last read it is never written over: it is read first. A file that cannot be read is left alone and said once. A file that is deleted is written again; a file renamed by hand keeps its name. A collection is deleted in Bee, and its file then goes to the Trash.
@@ -85,11 +87,13 @@ claude mcp add bee -- "/Applications/Bee.app/Contents/MacOS/bee-mcp"
 ## Secrets
 
 - A secret (a secret variable, an authorization credential, a row marked secret) is never encoded by the models: no workspace file, history entry, export or cURL command can contain its value.
+- A variable named like a credential (`token`, `secret`, `password`, `api_key`…) is a secret from the moment it is named. Bee 1.4 makes secret, once, every plain variable named so that holds a value of its own (not a `{{placeholder}}`), and lists them.
 - Values live in `secrets.vault`, sealed with AES-256-GCM. The 256-bit key is one item in the login Keychain (`Bee Vault Key`, this device only).
 - In the "Request sent" view and in history, a secret is masked where it was put in (path, parameters, headers, body text), whatever its length or encoding. Console lines, test results and error messages are searched for known secret values instead, which cannot catch a value shorter than 4 characters. A response that echoes a secret back is shown masked until revealed.
 - A script that copies a secret into another variable makes that variable secret too; turning a secret back into a plain value clears it unless the person just authenticated.
 - Revealing or copying a secret asks for Touch ID or the account password; a copied secret is marked concealed and cleared after a minute.
 - Rebuilding the app changes its signature: macOS then asks once to let the new build read `Bee Vault Key`.
+- Bee runs with the hardened runtime: code injected at launch (`DYLD_INSERT_LIBRARIES`) or by a debugger is refused, so no program can start Bee and run inside it to use its key.
 
 ## Updates
 
@@ -120,7 +124,7 @@ Scripts/build-app.sh --debug
 BEE_DATA_DIR=$(mktemp -d) BEE_SCENARIO="select:Send JSON;send;snapshot:/tmp/bee.png;quit" dist/Bee.app/Contents/MacOS/Bee
 ```
 
-`BEE_DATA_DIR` makes the data throwaway (in-memory vault, no Keychain). Release builds ignore both variables.
+`BEE_DATA_DIR` makes the data throwaway: it is sealed with a key kept in that folder (`throwaway.key`), never in the Keychain. Release builds ignore both variables.
 
 ## Releasing
 

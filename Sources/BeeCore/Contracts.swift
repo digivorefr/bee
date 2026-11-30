@@ -13,6 +13,12 @@ public protocol SecretVault: AnyObject, Sendable {
     /// Replaces the whole content atomically; entries absent from `secrets` are dropped.
     func replaceAll(_ secrets: [UUID: String]) throws
     func allSecrets() throws -> [UUID: String]
+    /// Seals a file of the data folder with the key of the vault, bound to `context`, the name it is
+    /// written as: without that key, which the Keychain gives Bee alone, the file tells nothing.
+    func seal(_ plaintext: Data, context: String) throws -> Data
+    /// Opens what `seal` produced for the same context. `VaultError.corrupted` when it was sealed with
+    /// another key, for another file, or altered.
+    func open(_ sealed: Data, context: String) throws -> Data
 }
 
 /// Holds the 256-bit key that encrypts the vault. The production implementation is the macOS Keychain.

@@ -99,7 +99,7 @@ private struct VaultLockedBanner: View {
                 .accessibilityHidden(true)
             // No vertical `fixedSize` here: a wrapping text that refuses to shrink raises the minimum
             // height the split view measures for the column and pushes the whole window content up.
-            Text("Secrets are locked. Bee could not read its key from your Keychain.")
+            Text("Your data is locked: Bee could not read its key from your Keychain. Nothing is saved until you unlock it.")
                 .font(Theme.text())
                 .foregroundStyle(Theme.ink)
                 .lineLimit(2)

@@ -81,8 +81,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: no developer identity is required to run locally.
-codesign --force --sign - --timestamp=none "$APP" >/dev/null
+# Ad-hoc signature: no developer identity is required to run locally. The hardened runtime refuses code
+# injected at launch (DYLD_INSERT_LIBRARIES) or attached later: a program that starts Bee cannot run inside
+# it, as Bee, to read the data its key opens. The relay is signed first: a bundle is sealed from the inside.
+codesign --force --sign - --options runtime --timestamp=none "$APP/Contents/MacOS/bee-mcp" >/dev/null
+codesign --force --sign - --options runtime --timestamp=none --entitlements "$ROOT/Resources/Bee.entitlements" "$APP" >/dev/null
 codesign --verify --strict "$APP"
 
 echo "Built $APP ($CONFIG, version $VERSION)"

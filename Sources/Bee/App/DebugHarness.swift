@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Drives the application without a person, for visual checks during development. Debug builds only.
 ///
-/// `BEE_DATA_DIR=<dir>` makes the data throwaway (in-memory vault, no Keychain, no prompts).
+/// `BEE_DATA_DIR=<dir>` makes the data throwaway (sealed with a key kept in that folder, no Keychain, no prompts).
 /// `BEE_SCENARIO="step;step;…"` runs steps in order once the workspace is loaded:
 ///
 ///     select:<request name>      collection:<name>   folder:<name>   environment:<name>

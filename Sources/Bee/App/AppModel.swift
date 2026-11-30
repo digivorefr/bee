@@ -172,6 +172,27 @@ final class RequestSession: Identifiable {
 
 // MARK: - Application model
 
+#if DEBUG
+/// The key of a throwaway data folder (debug harness), in a file of that folder: never the Keychain.
+private struct ThrowawayKeyProvider: VaultKeyProvider {
+    let file: URL
+
+    func loadKey() throws -> Data? {
+        FileManager.default.fileExists(atPath: file.path) ? try Data(contentsOf: file) : nil
+    }
+
+    func storeKey(_ key: Data) throws {
+        // Never over a key already there: data sealed with it would no longer open.
+        try key.write(to: file, options: .withoutOverwriting)
+        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: file.path)
+    }
+
+    func deleteKey() throws {
+        try? FileManager.default.removeItem(at: file)
+    }
+}
+#endif
+
 /// Where the application keeps its data and how it protects secrets.
 struct AppEnvironment {
     var dataDirectory: URL
@@ -182,7 +203,14 @@ struct AppEnvironment {
     static func resolve() -> AppEnvironment {
         #if DEBUG
         if let path = ProcessInfo.processInfo.environment["BEE_DATA_DIR"], !path.isEmpty {
-            return AppEnvironment(dataDirectory: URL(fileURLWithPath: path), vault: InMemoryVault(), isEphemeral: true)
+            // Sealed for real, with a key kept in that folder instead of the Keychain: the data stays
+            // readable from one run to the next, and no prompt comes up.
+            let directory = URL(fileURLWithPath: path, isDirectory: true)
+            let vault = EncryptedFileVault(
+                fileURL: directory.appendingPathComponent("secrets.vault"),
+                keyProvider: ThrowawayKeyProvider(file: directory.appendingPathComponent("throwaway.key"))
+            )
+            return AppEnvironment(dataDirectory: directory, vault: vault, isEphemeral: true)
         }
         #endif
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -287,6 +315,8 @@ final class AppModel {
             }
             settings.lastRunVersion = version
         }
+        // After the line that says Bee was updated: which variables became secret matters more.
+        secureCredentialVariables()
         if let warning = loaded.warnings.first {
             notice = Notice(kind: .error, message: warning)
         }
@@ -421,6 +451,20 @@ final class AppModel {
 
     // MARK: Vault
 
+    /// Once: every plain variable named like a credential that holds a value of its own becomes a secret,
+    /// and the person is told which. Earlier versions left a variable plain unless it was marked by hand.
+    private func secureCredentialVariables() {
+        guard !settings.securedCredentialVariables, !isVaultLocked else { return }
+        settings.securedCredentialVariables = true
+        var secured: [String] = []
+        mutate { secured = $0.secureCredentialVariables() }
+        guard !secured.isEmpty else { return }
+        let names = secured.joined(separator: ", ")
+        inform(secured.count == 1
+            ? "A variable named like a credential is a secret now, its value in the vault: \(names)."
+            : "\(secured.count) variables named like credentials are secrets now, their values in the vault: \(names).")
+    }
+
     var isVaultLocked: Bool {
         if case .locked = vaultState { return true }
         return false
@@ -434,7 +478,10 @@ final class AppModel {
         if state == .unlocked {
             workspace = hydrated
             workspace.forksFollowOriginals()
+            history = await store.loadHistory()
+            secureCredentialVariables()
             for session in sessions.values { refresh(session) }
+            repairSelection()
             scheduleSave()
         }
     }

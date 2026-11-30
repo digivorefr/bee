@@ -2,12 +2,15 @@ import Foundation
 import Testing
 @testable import BeeCore
 
-/// A vault that reads fine and refuses every write.
+/// A vault that reads and seals fine and refuses every write of a secret.
 private final class ReadOnlyVault: SecretVault {
+    private let sealer = InMemoryVault()
     func secret(for id: UUID) throws -> String? { nil }
     func setSecret(_ value: String?, for id: UUID) throws { throw VaultError.io("read-only") }
     func replaceAll(_ secrets: [UUID: String]) throws { throw VaultError.io("read-only") }
     func allSecrets() throws -> [UUID: String] { [:] }
+    func seal(_ plaintext: Data, context: String) throws -> Data { try sealer.seal(plaintext, context: context) }
+    func open(_ sealed: Data, context: String) throws -> Data { try sealer.open(sealed, context: context) }
 }
 
 @Suite struct WorkspaceStoreTests {
@@ -127,37 +130,139 @@ private final class ReadOnlyVault: SecretVault {
             return
         }
         #expect(!reason.isEmpty)
-        #expect(loaded.workspace == Self.withoutSecrets(workspace))
-        #expect(loaded.workspace.secretValues().isEmpty)
+        // Without the key no file opens: nothing is held, and nothing was touched.
+        #expect(loaded.workspace == Workspace())
+        #expect(loaded.warnings.isEmpty)
 
-        // Saving while locked updates the JSON and leaves the vault alone.
+        // Saving while locked writes nothing: what is held lacks all that could not be opened.
         var edited = loaded.workspace
-        edited.collections[0].name = "Renamed"
-        edited.globals[0].value = "sk-typed-while-locked"
+        edited.globals = [Variable(name: "typedWhileLocked", value: "1")]
+        let before = try directory.fileIdentities()
         try await store.save(edited)
+        #expect(try directory.fileIdentities() == before)
         #expect(try Data(contentsOf: vaultFile) == sealed)
         #expect(try provider.loadKey() == nil)
-        let collectionFile = directory.url.appendingPathComponent("collections/\(workspace.collections[0].id.uuidString).json")
-        #expect(try Data(contentsOf: collectionFile).contains("Renamed"))
 
         // Still locked: nothing changes.
         let stillLocked = await store.unlockVault(hydrating: edited)
         #expect(stillLocked.workspace == edited)
         #expect(stillLocked.state != .unlocked)
 
-        // The key is back: secrets are hydrated, the value typed while locked is kept.
+        // The key is back: everything is read again, secrets included.
         try provider.storeKey(key)
         let unlocked = await store.unlockVault(hydrating: edited)
         #expect(unlocked.state == .unlocked)
         #expect(await store.vaultState == .unlocked)
-        var expected = workspace
-        expected.collections[0].name = "Renamed"
-        expected.globals[0].value = "sk-typed-while-locked"
-        #expect(unlocked.workspace == expected)
+        #expect(unlocked.workspace == workspace)
 
-        try await store.save(unlocked.workspace)
+        var renamed = unlocked.workspace
+        renamed.collections[0].name = "Renamed"
+        try await store.save(renamed)
         let reloaded = await WorkspaceStore(directory: directory.url, vault: EncryptedFileVault(fileURL: vaultFile, keyProvider: provider)).load()
-        #expect(reloaded.workspace == expected)
+        #expect(reloaded.workspace == renamed)
+    }
+
+    @Test func noValueReachesTheDiskInClear() async throws {
+        let directory = try TemporaryDirectory()
+        let vault = InMemoryVault()
+        let store = WorkspaceStore(directory: directory.url, vault: vault)
+        var workspace = Self.makeWorkspace()
+        // Plain values too: none of them is a secret, none of them may be read from the folder.
+        workspace.environments[0].variables.append(Variable(name: "SAMFM_CLIENT_SECRET", value: "plain-client-secret"))
+        workspace.globals.append(Variable(name: "region", value: "plain-global-region"))
+        workspace.scratchRequests[0].body.mode = .raw
+        workspace.scratchRequests[0].body.raw = #"{"plain": "plain-draft-body"}"#
+        try await store.save(workspace)
+        let request = try #require(workspace.collections[0].allRequests.first)
+        let entry = HistoryEntry(
+            date: Date(timeIntervalSince1970: 1_800_000_000), request: request, environmentName: "plain-history-environment", resolvedURL: "https://api.example.com/plain-history-url"
+        )
+        try await store.appendHistory(entry, limit: 10)
+
+        let plain = [
+            "plain-client-secret", "plain-global-region", "plain-draft-body", "plain-history-url", "plain-history-environment",
+            "https://api.example.com", "SAMFM_CLIENT_SECRET", "Production", "Login", "{{baseUrl}}",
+        ] + Self.secrets
+        for file in directory.allFiles() {
+            let data = try Data(contentsOf: file)
+            for value in plain {
+                #expect(!data.contains(value), "\(file.lastPathComponent) holds \(value) in clear")
+                #expect(!data.contains(Data(value.utf8).base64EncodedString()))
+            }
+        }
+        // What was written is all there once opened.
+        let loaded = await WorkspaceStore(directory: directory.url, vault: vault).load()
+        #expect(loaded.workspace == workspace)
+        // The history keeps the request in template form: its secret values were never written.
+        let history = await WorkspaceStore(directory: directory.url, vault: vault).loadHistory()
+        #expect(history.map(\.resolvedURL) == [entry.resolvedURL])
+        #expect(history.first?.environmentName == entry.environmentName)
+    }
+
+    @Test func filesWrittenInClearByAnEarlierVersionAreSealedInPlace() async throws {
+        let directory = try TemporaryDirectory()
+        let workspace = Self.withoutSecrets(Self.makeWorkspace())
+        // As an earlier version wrote them: plain JSON.
+        let encoder = StorageCoding.encoder()
+        let environment = workspace.environments[0]
+        let environmentFile = directory.url.appendingPathComponent("environments/\(environment.id.uuidString).json")
+        try FileManager.default.createDirectory(at: environmentFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoder.encode(environment).write(to: environmentFile)
+        let history = [HistoryEntry(date: Date(timeIntervalSince1970: 1_800_000_000), request: RequestItem(name: "Old"), resolvedURL: "https://example.com/old")]
+        try encoder.encode(history).write(to: directory.file("history.json"))
+        try encoder.encode(AppSettings(timeout: 9)).write(to: directory.file("settings.json"))
+
+        let store = WorkspaceStore(directory: directory.url, vault: InMemoryVault())
+        let loaded = await store.load()
+        #expect(loaded.warnings.isEmpty)
+        #expect(loaded.workspace.environments == [environment])
+        #expect(await store.loadHistory() == history)
+        #expect(await store.loadSettings().timeout == 9)
+
+        // Sealed where they are; the settings, which hold no value, stay readable.
+        #expect(SealedDocument.isSealed(try Data(contentsOf: environmentFile)))
+        #expect(SealedDocument.isSealed(try Data(contentsOf: directory.file("history.json"))))
+        #expect(!SealedDocument.isSealed(try Data(contentsOf: directory.file("settings.json"))))
+        #expect(await WorkspaceStore(directory: directory.url, vault: InMemoryVault()).load().workspace.environments == [environment])
+    }
+
+    @Test func aSealedFileOpensOnlyAsTheFileItWasWrittenAs() async throws {
+        let directory = try TemporaryDirectory()
+        let store = WorkspaceStore(directory: directory.url, vault: InMemoryVault())
+        let workspace = Self.makeWorkspace()
+        try await store.save(workspace)
+        let production = directory.url.appendingPathComponent("environments/\(workspace.environments[0].id.uuidString).json")
+        let empty = directory.url.appendingPathComponent("environments/\(workspace.environments[1].id.uuidString).json")
+        // One environment's file put in the place of another: it does not open there.
+        try FileManager.default.removeItem(at: empty)
+        try FileManager.default.copyItem(at: production, to: empty)
+        let swapped = try Data(contentsOf: empty)
+
+        let reopened = WorkspaceStore(directory: directory.url, vault: InMemoryVault())
+        let loaded = await reopened.load()
+        #expect(loaded.workspace.environments.map(\.id) == [workspace.environments[0].id])
+        #expect(loaded.warnings.count == 1)
+        #expect(loaded.warnings[0].contains("could not be decrypted"))
+        // Left as it is, and never removed by a save.
+        try await reopened.save(loaded.workspace)
+        #expect(try Data(contentsOf: empty) == swapped)
+    }
+
+    @Test func plainVariablesNamedLikeCredentialsBecomeSecret() {
+        var workspace = Workspace(
+            collections: [Collection(name: "API", variables: [Variable(name: "client_secret", value: "{{CLIENT_SECRET}}")])],
+            environments: [Environment(name: "Safran", variables: [
+                Variable(name: "SAMFM_CLIENT_SECRET", value: "abc"), Variable(name: "SAMFM_CLIENT_ID", value: "id"),
+                Variable(name: "API_TOKEN", value: "already", isSecret: true), Variable(name: "EMPTY_SECRET", value: ""),
+            ])],
+            globals: [Variable(name: "password", value: "hunter2")]
+        )
+        #expect(workspace.secureCredentialVariables() == ["SAMFM_CLIENT_SECRET (Safran)", "password (Globals)"])
+        #expect(workspace.environments[0].variables.map(\.isSecret) == [true, false, true, false])
+        #expect(workspace.globals[0].isSecret)
+        // A placeholder holds no credential of its own.
+        #expect(!workspace.collections[0].variables[0].isSecret)
+        #expect(workspace.secureCredentialVariables().isEmpty)
     }
 
     @Test func vaultFailureThrowsAfterJSONWasWritten() async throws {

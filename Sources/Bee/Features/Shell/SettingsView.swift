@@ -148,11 +148,11 @@ struct SettingsView: View {
 
     private var vaultDescription: String {
         if model.environment.isEphemeral {
-            return "Temporary. Secrets are kept in memory for this session only."
+            return "Temporary. Your data is encrypted with a key kept in its folder, not in your Keychain."
         }
         switch model.vaultState {
         case .unlocked:
-            return "Unlocked. Secrets are encrypted on this Mac with a key kept in your Keychain."
+            return "Unlocked. Your collections, environments, history and secrets are encrypted on this Mac with a key kept in your Keychain."
         case .locked(let reason):
             return "Locked. \(reason)"
         }

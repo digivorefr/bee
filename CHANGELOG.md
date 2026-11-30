@@ -2,6 +2,14 @@
 
 What changed in each version of Bee, newest first. The first version listed is the version the application is built as, and Bee shows this file under Help › What's New in Bee.
 
+## 1.4.0 — 2026-11-30
+
+### Changed
+
+- Everything Bee keeps on this Mac is encrypted now, not only secrets: the values of variables, requests, drafts, forks and history are sealed with the key of the vault, which the Keychain gives Bee alone. A program that reads Bee's data folder, an AI agent included, finds nothing it can use; one that asks the Keychain for the key makes macOS ask you first. Files written by an earlier version are encrypted the first time Bee reads them.
+- A plain variable named like a credential (token, secret, password, API key…) that holds a value of its own becomes a secret, once, and Bee lists the ones it changed.
+- Bee runs with the hardened runtime: no code can be injected into it at launch to use its key.
+
 ## 1.3.0 — 2026-11-26
 
 ### Added

@@ -312,7 +312,7 @@ import Testing
 
         // A fork entry this version cannot read, and one written without the optional fields.
         let file = directory.file("workspace.json")
-        var manifest = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var manifest = try #require(try JSONSerialization.jsonObject(with: directory.opened(file, with: InMemoryVault())) as? [String: Any])
         var forks = try #require(manifest["forks"] as? [[String: Any]])
         var bare = forks[0]
         bare.removeValue(forKey: "name")
@@ -336,6 +336,7 @@ import Testing
         func store() -> WorkspaceStore {
             WorkspaceStore(directory: directory.url, vault: EncryptedFileVault(fileURL: directory.file("secrets.vault"), keyProvider: provider))
         }
+        let vault = EncryptedFileVault(fileURL: directory.file("secrets.vault"), keyProvider: provider)
         let request = Self.original()
         var workspace = Self.workspace(request)
         // A whole number of seconds, which is what the files keep of a date.
@@ -348,11 +349,12 @@ import Testing
 
         // The fork is in the local manifest, not in the collection file, and no file holds a secret.
         for file in directory.allFiles() where file.lastPathComponent != "secrets.vault" {
-            let text = try String(contentsOf: file, encoding: .utf8)
+            let text = try String(decoding: directory.opened(file, with: vault), as: UTF8.self)
             #expect(!text.contains("sk-"))
             if file.path.contains("/collections/") { #expect(!text.contains(fork.id.uuidString)) }
         }
-        #expect(try String(contentsOf: directory.file("workspace.json"), encoding: .utf8).contains(fork.id.uuidString))
+        let manifest = try String(decoding: directory.opened(directory.file("workspace.json"), with: vault), as: UTF8.self)
+        #expect(manifest.contains(fork.id.uuidString))
 
         let loaded = await store().load()
         let reloaded = try #require(loaded.workspace.fork(id: fork.id))

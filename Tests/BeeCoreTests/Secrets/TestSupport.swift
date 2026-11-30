@@ -17,6 +17,14 @@ final class TemporaryDirectory {
 
     func file(_ name: String) -> URL { url.appendingPathComponent(name) }
 
+    /// What a file of the store holds in clear: opened with `vault` when it is sealed, as it is otherwise.
+    func opened(_ file: URL, with vault: any SecretVault) throws -> Data {
+        let data = try Data(contentsOf: file)
+        guard SealedDocument.isSealed(data) else { return data }
+        let context = String(file.standardizedFileURL.path.dropFirst(url.standardizedFileURL.path.count + 1))
+        return try vault.open(data, context: context)
+    }
+
     /// Every regular file under the directory, hidden ones included.
     func allFiles() -> [URL] {
         guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey]) else {
