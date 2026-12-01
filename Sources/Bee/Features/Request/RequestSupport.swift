@@ -97,14 +97,7 @@ struct RequestChipButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Text helpers
-
-extension View {
-    /// A label or caption in what Bee says, caption ink.
-    func requestCaption() -> some View {
-        font(Theme.text(Theme.Size.caption)).foregroundStyle(Theme.inkSecondary)
-    }
-}
+// MARK: - Text
 
 enum RequestText {
     /// How long a script is: "Empty", "1 line", "12 lines". Blank lines are not counted.

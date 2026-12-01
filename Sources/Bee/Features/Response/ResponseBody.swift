@@ -85,8 +85,6 @@ struct ResponseBodySection: View {
     @ViewState private var wraps = true
     @ViewState private var cache = ResponseBodyCache()
 
-    private static let minHeight: CGFloat = 240
-
     var body: some View {
         let content = cache.content(for: response)
         DocumentSection("Body", isExpanded: $isExpanded) {
@@ -108,7 +106,7 @@ struct ResponseBodySection: View {
                     // The clear ground decides the height (what the page has left, at least the
                     // minimum); the viewer fills it whatever its own ideal size is.
                     Color.clear
-                        .frame(maxWidth: .infinity, minHeight: Self.minHeight, maxHeight: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Layout.longBodyHeight, maxHeight: .infinity)
                         .overlay(alignment: .topLeading) {
                             CodeViewer(text: shown, language: language, wraps: wraps)
                         }
@@ -135,7 +133,7 @@ struct ResponseBodySection: View {
     /// Wrapped lines are counted against a narrow page so the estimate errs on the tall side.
     private static func huggingHeight(for text: String, wraps: Bool) -> CGFloat? {
         let lineHeight = NSLayoutManager().defaultLineHeight(for: Theme.nsMono())
-        let limit = Int(minHeight / lineHeight) - 1
+        let limit = Int(Theme.Layout.longBodyHeight / lineHeight) - 1
         let narrowPageColumns = 44
         var rows = 1
         var column = 0

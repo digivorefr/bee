@@ -35,32 +35,14 @@ private struct NameHeadline: View {
     var body: some View {
         TextField(label, text: $name)
             .textFieldStyle(.plain)
-            .font(Theme.text(Theme.Size.headline, weight: .semibold))
-            .foregroundStyle(Theme.ink)
+            .headlineStyle()
             .focused($isFocused)
             .padding(.horizontal, Theme.Space.s)
             .padding(.vertical, Theme.Space.xs)
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous)
-                    .strokeBorder(isFocused ? Theme.focus : Theme.outline, lineWidth: isFocused ? 2 : 1)
-                    .opacity(isFocused || isHovered ? 1 : 0)
-            )
+            .outlined(isFocused: isFocused, isShown: isFocused || isHovered)
             .padding(.horizontal, -Theme.Space.s)
             .onHover { isHovered = $0 }
             .accessibilityLabel(label)
-    }
-}
-
-private struct Caption: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(Theme.text(Theme.Size.caption))
-            .foregroundStyle(Theme.inkSecondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -94,8 +76,7 @@ private struct NotesField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text("Notes")
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.inkSecondary)
+                .captionStyle()
             TextField("Add notes", text: $notes, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Theme.text())
@@ -172,8 +153,7 @@ struct GlobalsPageView: View {
             Group {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text("Globals")
-                        .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .headlineStyle()
                     Caption("Variables every request can use, whatever the active environment.")
                 }
                 VariablesTable(

@@ -28,7 +28,7 @@ Bee is a quiet desk where a request reads as one document in wire order and its 
 - **Fork ground.** A fork is told from the request of the collection at a glance: its whole page is on blueprint paper (`#F1F5FB` / `#1A2029` dark) with a 3 pt rule down its leading edge, and its mark is an empty cell in blueprint ink (`#33568A` / `#8FB4E8`). The original that has forks keeps a full cell. Blueprint is used for nothing else.
 - **Status colors** only on status and test marks, always with a glyph and words: positive `#1A7F37` / `#3FB950` dark, warning `#9A6700` / `#D29922`, negative `#C6372B` / `#F85149`. A 418 gets a cup.
 - **Outline rule.** 1 px outline, radius 8, around what can be written or pressed (fields, editors, pop-ups, secondary buttons). Nothing around what is read. No separators on the paper except the hairline between the two pages; grouping by space.
-- **Spacing** 4 · 8 · 12 · 16 · 24 · 32. 24 between sections, 8 from a heading to its content, page inset 24.
+- **Spacing** 4 · 8 · 12 · 16 · 24 · 32, and 6 off the scale for optical fits only (a cell mark to its words, a hover ground past its label). 24 between sections, 8 from a heading to its content, page inset 24.
 - **Variable token**: `{{name}}` keeps its braces on a neutral ground (radius 5); in the URL a path variable `:name` is a token too. A token without a value is drawn in the warning color. A secret adds a lock glyph; its value is never rendered, anywhere, unless the person reveals it.
 - **Syntax**: ink, secondary, and two quiet hues (strings, numbers). No rainbow.
 - Radii: window and sidebar by the system, fields 8, tokens 5, Send capsule.

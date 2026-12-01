@@ -109,14 +109,12 @@ private struct VaultLockedView: View {
                 .accessibilityHidden(true)
             VStack(spacing: Theme.Space.s) {
                 Text("Your data is locked")
-                    .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .headlineStyle()
                 Text(model.vaultLockReason ?? "")
                     .font(Theme.text())
                     .foregroundStyle(Theme.ink)
                 Text("Everything Bee keeps is encrypted with a key in your Keychain. Nothing is opened, changed or saved until Bee has it.")
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
+                    .captionStyle()
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: ShellMetrics.lockedTextWidth)
@@ -189,8 +187,7 @@ private struct NoticeBanner: View {
                     }
                     if model.notices.count > 1 {
                         Text("1 of \(model.notices.count)")
-                            .font(Theme.text(Theme.Size.caption))
-                            .foregroundStyle(Theme.inkSecondary)
+                            .captionStyle()
                             .monospacedDigit()
                             .fixedSize()
                     }

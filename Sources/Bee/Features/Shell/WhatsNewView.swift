@@ -37,7 +37,7 @@ struct WhatsNewView: View {
             .padding(Theme.Layout.pageInset)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 440, minHeight: 320)
+        .frame(minWidth: ShellMetrics.dialogWindowMinWidth, minHeight: ShellMetrics.whatsNewWindowMinHeight)
         .background(Theme.paper)
     }
 }
@@ -71,10 +71,9 @@ struct ReleaseNotesView: View {
                     }
                     if isInstalled {
                         HStack(spacing: Theme.Space.xs) {
-                            CellMark(color: Theme.honey, size: Theme.Size.caption - 2)
+                            CellMark(color: Theme.honey, size: Theme.Glyph.cell)
                             Text("Installed")
-                                .font(Theme.text(Theme.Size.caption))
-                                .foregroundStyle(Theme.inkSecondary)
+                                .captionStyle()
                         }
                         .accessibilityElement(children: .combine)
                     }

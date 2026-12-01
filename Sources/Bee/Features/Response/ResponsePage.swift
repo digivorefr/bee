@@ -86,20 +86,6 @@ private struct ArrivingResponse<Content: View>: View {
 
 // MARK: - Status line
 
-private struct FactLabel: View {
-    let title: String
-
-    init(_ title: String) {
-        self.title = title
-    }
-
-    var body: some View {
-        Text(title)
-            .font(Theme.text(Theme.Size.caption))
-            .foregroundStyle(Theme.inkSecondary)
-    }
-}
-
 /// The status line while the request is on its way: a busy mark and the time counting where it
 /// will be read.
 private struct SendingStatusLine: View {
@@ -108,8 +94,8 @@ private struct SendingStatusLine: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: Theme.Space.xl, verticalSpacing: Theme.Space.s) {
             GridRow {
-                FactLabel("Status")
-                FactLabel("Time")
+                Text("Status").captionStyle()
+                Text("Time").captionStyle()
             }
             GridRow(alignment: .center) {
                 HStack(spacing: Theme.Space.s) {
@@ -142,9 +128,9 @@ private struct StatusLine: View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             Grid(alignment: .leading, horizontalSpacing: Theme.Space.xl, verticalSpacing: Theme.Space.s) {
                 GridRow {
-                    FactLabel("Status")
-                    FactLabel("Time")
-                    FactLabel("Size")
+                    Text("Status").captionStyle()
+                    Text("Time").captionStyle()
+                    Text("Size").captionStyle()
                 }
                 GridRow(alignment: .firstTextBaseline) {
                     StatusMark(code: response.statusCode, text: response.statusText, size: Theme.Size.headline)
@@ -157,8 +143,7 @@ private struct StatusLine: View {
                 }
             }
             Text(origin)
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.inkSecondary)
+                .captionStyle()
             if !outcome.unresolvedVariables.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -291,8 +276,7 @@ private struct FailureHeadline: View {
                         .accessibilityHidden(false)
                         .accessibilityLabel("Failed")
                     Text(copy.headline)
-                        .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .headlineStyle()
                         .textSelection(.enabled)
                 }
                 Text(copy.advice)
@@ -365,8 +349,7 @@ private struct OutcomeView: View {
                 if session.hidesEchoedSecrets {
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                         Label("Secrets echoed by the server are hidden in this response.", systemImage: "lock.fill")
-                            .font(Theme.text(Theme.Size.caption))
-                            .foregroundStyle(Theme.inkSecondary)
+                            .captionStyle()
                         Button("Reveal") {
                             let asked = session.receivedAt
                             Task {

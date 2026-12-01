@@ -36,7 +36,7 @@ struct ForkBanner: View {
         let original = model.original(of: fork)
         let differing = original.map { ForkComparison(fork: fork, original: $0).differing } ?? []
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs + 2) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.nudge) {
                 CellMark(color: Theme.forkInk, size: Theme.Size.caption, isHollow: true)
                 Text("Fork of \(original?.name ?? "a request that is gone")")
                     .font(Theme.text(weight: .semibold))
@@ -96,7 +96,7 @@ struct ForkMergeSheet: View {
             }
         }
         .padding(Theme.Layout.pageInset)
-        .frame(width: 540)
+        .frame(width: ShellMetrics.sheetWidth)
         .background(Theme.paper)
     }
 
@@ -105,8 +105,7 @@ struct ForkMergeSheet: View {
         let comparison = ForkComparison(fork: fork, original: original)
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text("Merge “\(fork.name)” into “\(original.name)”")
-                .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .headlineStyle()
                 .accessibilityAddTraits(.isHeader)
             Text(
                 comparison.differing.isEmpty
@@ -126,7 +125,7 @@ struct ForkMergeSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 360)
+            .frame(maxHeight: ShellMetrics.mergePartsMaxHeight)
         }
         DialogActions {
             Button("Cancel") { dismiss() }
@@ -166,8 +165,7 @@ struct ForkMergeSheet: View {
             if ForkSummary.line(of: part, in: fork.item) == ForkSummary.line(of: part, in: original) {
                 // The two lines read the same when the difference is in a value that is not drawn.
                 Text("The difference is in a secret value, which is not shown.")
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
+                    .captionStyle()
             }
         }
     }
@@ -176,8 +174,7 @@ struct ForkMergeSheet: View {
     private func version(_ side: String, _ line: String, isKept: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
             Text(side)
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.inkSecondary)
+                .captionStyle()
                 .frame(width: Theme.Space.xxl * 2, alignment: .leading)
             Text(line)
                 .font(Theme.mono(Theme.Size.caption))

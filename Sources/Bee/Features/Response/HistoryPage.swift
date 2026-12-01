@@ -13,8 +13,7 @@ struct HistoryPageView: View {
             LazyVStack(alignment: .leading, spacing: Theme.Space.xl) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("History")
-                        .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
+                        .headlineStyle()
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: Theme.Space.l)
                     if !model.history.isEmpty {

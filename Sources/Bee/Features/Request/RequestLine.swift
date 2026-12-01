@@ -32,8 +32,8 @@ struct RequestLineView: View {
         let context = model.variableContext(collectionID: session.collectionID)
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             HStack(spacing: Theme.Space.s) {
-                Text("Method").requestCaption().frame(width: Self.methodWidth, alignment: .leading)
-                Text("URL").requestCaption()
+                Text("Method").captionStyle().frame(width: Self.methodWidth, alignment: .leading)
+                Text("URL").captionStyle()
             }
             HStack(spacing: Theme.Space.s) {
                 RequestPopUp(

@@ -34,7 +34,10 @@ struct UpdateView: View {
             }
         }
         .padding(Theme.Layout.pageInset)
-        .frame(minWidth: 440, maxWidth: .infinity, minHeight: 200, maxHeight: .infinity, alignment: .topLeading)
+        .frame(
+            minWidth: ShellMetrics.dialogWindowMinWidth, maxWidth: .infinity,
+            minHeight: ShellMetrics.updateWindowMinHeight, maxHeight: .infinity, alignment: .topLeading
+        )
         .background(Theme.paper)
         .task {
             if updates.phase == .idle { await updates.check() }
@@ -64,7 +67,7 @@ struct UpdateView: View {
         if let blocker {
             words(blocker + " Download it from the release page.")
         } else {
-            caption("Bee restarts once the update is in place. macOS may then ask once to let the new version read its key in your Keychain.")
+            Caption("Bee restarts once the update is in place. macOS may then ask once to let the new version read its key in your Keychain.")
         }
         DialogActions {
             Button("Not Now") { dismiss() }
@@ -122,21 +125,13 @@ struct UpdateView: View {
 
     private func headline(_ text: String) -> some View {
         Text(text)
-            .font(Theme.text(Theme.Size.headline, weight: .semibold))
-            .foregroundStyle(Theme.ink)
+            .headlineStyle()
             .accessibilityAddTraits(.isHeader)
     }
 
     private func words(_ text: String) -> some View {
         Text(text)
             .font(Theme.text())
-            .foregroundStyle(Theme.inkSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func caption(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.text(Theme.Size.caption))
             .foregroundStyle(Theme.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }

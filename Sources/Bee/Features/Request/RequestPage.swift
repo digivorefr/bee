@@ -245,7 +245,7 @@ private struct RequestAddRow: View {
                 }
                 RequestFlowLayout(spacing: Theme.Space.s) {
                     Text("Add")
-                        .requestCaption()
+                        .captionStyle()
                         .padding(.trailing, Theme.Space.xs)
                     ForEach(absent) { section in
                         Button(section.title) { session.add(section) }

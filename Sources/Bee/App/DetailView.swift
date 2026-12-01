@@ -65,7 +65,10 @@ struct RequestWorkspaceView: View {
                 } else {
                     VStack(spacing: 0) {
                         RequestPageView(session: session)
-                            .frame(height: max((proxy.size.height - 96) * 0.45, 160))
+                            .frame(height: max(
+                                (proxy.size.height - ShellMetrics.requestLineAllowance) * ShellMetrics.stackedRequestShare,
+                                ShellMetrics.stackedRequestMinHeight
+                            ))
                         Rectangle().fill(Theme.hairline).frame(height: 1)
                         ResponsePageView(session: session)
                     }

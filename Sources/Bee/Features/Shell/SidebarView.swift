@@ -581,8 +581,7 @@ private struct NewRequestRow: View {
                     .foregroundStyle(Theme.ink)
                 Spacer(minLength: Theme.Space.s)
                 Text("⌘N")
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
+                    .captionStyle()
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
@@ -732,22 +731,22 @@ private struct SidebarRow: View {
             }
             if isActive { activeMark }
             if hasForks {
-                CellMark(color: Theme.inkSecondary, size: Theme.Size.caption - 2)
+                CellMark(color: Theme.inkSecondary, size: Theme.Glyph.cell)
                     .accessibilityHidden(false)
                     .accessibilityLabel("Original, has forks")
                     .help("The original. Its forks are listed under it.")
             }
         }
         .contentShape(Rectangle())
-        .opacity(isLifted ? 0.45 : 1)
+        .opacity(isLifted ? Theme.Opacity.faded : 1)
         // Where the dragged one would land: a line of honey between this row and the next, or round this
         // row when it would go into it, drawn over the rows so that none of them moves under the pointer.
         .overlay(alignment: landing == .below ? .bottom : .top) {
             if let landing, landing != .into {
                 // On the very edge of the row (a row draws nothing past it), a cell of honey resting on it.
                 HStack(alignment: landing == .below ? .bottom : .top, spacing: 0) {
-                    CellMark(color: Theme.honey, size: Theme.Size.caption - 4)
-                    Capsule().fill(Theme.honey).frame(height: 2)
+                    CellMark(color: Theme.honey, size: ShellMetrics.dropCell)
+                    Capsule().fill(Theme.honey).frame(height: ShellMetrics.dropLine)
                 }
                 .offset(y: landing == .below ? ShellMetrics.rowGap - 0.5 : 0.5 - ShellMetrics.rowGap)
                 .padding(.leading, CGFloat(depth) * ShellMetrics.indent - Theme.Space.xs)
@@ -758,7 +757,7 @@ private struct SidebarRow: View {
         .overlay {
             if landing == .into {
                 RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .strokeBorder(Theme.honey, lineWidth: 2)
+                    .strokeBorder(Theme.honey, lineWidth: ShellMetrics.dropLine)
                     .padding(.horizontal, -Theme.Space.s)
                     .padding(.vertical, 1.5 - ShellMetrics.rowGap)
                     .allowsHitTesting(false)
@@ -812,7 +811,7 @@ private struct SidebarRow: View {
     private var activeMark: some View {
         HStack(spacing: Theme.Space.xs) {
             // A cell of honey: the environment requests are sent with.
-            CellMark(color: Theme.honey, size: Theme.Size.caption - 2)
+            CellMark(color: Theme.honey, size: Theme.Glyph.cell)
             Text("Active")
                 .font(Theme.text(Theme.Size.caption))
         }

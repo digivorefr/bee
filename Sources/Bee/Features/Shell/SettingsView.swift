@@ -60,20 +60,14 @@ struct SettingsView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([model.collectionsFolderURL])
                     }
                 }
-                Text("Each collection has a file there, in Postman's format, kept up to date: send it as it is, or drop a file in to see its collection. Secrets and the values of variables are never written in it. A new folder is used the next time Bee opens.")
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Caption("Each collection has a file there, in Postman's format, kept up to date: send it as it is, or drop a file in to see its collection. Secrets and the values of variables are never written in it. A new folder is used the next time Bee opens.")
             }
 
             AgentSettingsSection()
 
             Section("Updates") {
                 Toggle("Check for updates automatically", isOn: $model.settings.checksForUpdates)
-                Text("Once a day, Bee asks GitHub which version is the latest. Nothing about you or your requests is sent.")
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Caption("Once a day, Bee asks GitHub which version is the latest. Nothing about you or your requests is sent.")
             }
 
             Section("Secrets") {

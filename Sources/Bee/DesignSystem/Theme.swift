@@ -12,6 +12,8 @@ enum Theme {
         static let l: CGFloat = 16
         static let xl: CGFloat = 24
         static let xxl: CGFloat = 32
+        /// Off the scale, for optical fits: a cell mark to its words, a hover ground past its label.
+        static let nudge: CGFloat = 6
     }
 
     // MARK: Radii
@@ -33,13 +35,14 @@ enum Theme {
         static let lockScale: CGFloat = 0.72
         /// Room a lock takes before its token, relative to the text size.
         static let lockAdvanceScale: CGFloat = 1.05
+        /// A small cell beside words: the active environment, an original with forks, the installed version.
+        static let cell: CGFloat = Size.caption - 2
     }
 
     // MARK: Opacity
 
     enum Opacity {
-        static let disabled: Double = 0.4
-        /// A row that is turned off.
+        /// What cannot be used now: a disabled button, a row turned off, a row being moved.
         static let faded: Double = 0.45
     }
 
@@ -149,6 +152,9 @@ enum Theme {
         static let gutter: CGFloat = 20
         /// Vertical inset of the text inside an outlined field.
         static let fieldInset: CGFloat = 6
+        /// The outline of what can be written or pressed, and the same outline once focused.
+        static let outlineWidth: CGFloat = 1
+        static let focusedOutlineWidth: CGFloat = 2
         /// Width of the rule down the leading edge of a fork's page.
         static let forkRule: CGFloat = 3
         /// Minimum height of a button.
@@ -159,6 +165,8 @@ enum Theme {
         static let highlightLimit = 400_000
         /// Below this detail width the response stacks under the request.
         static let facingPagesMinWidth: CGFloat = 880
+        /// The height a long body is read in, scrolling inside.
+        static let longBodyHeight: CGFloat = 240
     }
 
     /// The color that tells how the API answered.

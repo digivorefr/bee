@@ -159,8 +159,7 @@ private struct VariableChangeRow: View {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.xs) {
                 if isSecret {
                     Image(systemName: "lock.fill")
-                        .font(Theme.text(Theme.Size.caption))
-                        .foregroundStyle(Theme.inkSecondary)
+                        .captionStyle()
                         .accessibilityLabel("Secret")
                 }
                 Text(change.name)
@@ -290,8 +289,7 @@ struct ConsoleSection: View {
                             let caption = caption(for: entry)
                             if !caption.isEmpty {
                                 Text(caption)
-                                    .font(Theme.text(Theme.Size.caption))
-                                    .foregroundStyle(Theme.inkSecondary)
+                                    .captionStyle()
                             }
                         }
                     }
@@ -335,8 +333,6 @@ struct RequestSentSection: View {
     let sent: SentRequest
     @Binding var isExpanded: Bool
 
-    private static let longBodyHeight: CGFloat = 240
-
     var body: some View {
         DocumentSection("Request sent", isExpanded: $isExpanded) {
             Text("\(sent.method) \(sent.url)")
@@ -356,7 +352,7 @@ struct RequestSentSection: View {
                 if let preview = sent.bodyPreview, !preview.isEmpty {
                     if preview.utf8.count > 4000 {
                         CodeViewer(text: preview, language: language(of: preview))
-                            .frame(height: Self.longBodyHeight)
+                            .frame(height: Theme.Layout.longBodyHeight)
                     } else {
                         Text(preview)
                             .font(Theme.mono())

@@ -82,7 +82,7 @@ struct AuthEditor: View {
     private var explanation: some View {
         let sent = Self.sent(auth)
         return HStack(spacing: Theme.Space.xs) {
-            Text(sent.words).requestCaption()
+            Text(sent.words).captionStyle()
             if let wire = sent.wire {
                 TokenText(wire, context: context, size: Theme.Size.caption)
                     .foregroundStyle(Theme.inkSecondary)

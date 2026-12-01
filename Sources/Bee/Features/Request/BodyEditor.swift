@@ -99,14 +99,14 @@ struct BodyEditor: View {
                     }
                     .buttonStyle(OutlineButtonStyle())
                 }
-                Text("The file is sent as it is.").requestCaption()
+                Text("The file is sent as it is.").captionStyle()
             }
         case .graphQL:
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text("Query").requestCaption()
+                Text("Query").captionStyle()
                 CodeEditor(text: $content.graphQLQuery, language: .graphql, context: context)
                 Text("Variables")
-                    .requestCaption()
+                    .captionStyle()
                     .padding(.top, Theme.Space.s)
                 CodeEditor(
                     text: $content.graphQLVariables, language: .json, context: context,

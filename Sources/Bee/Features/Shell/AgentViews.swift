@@ -10,8 +10,7 @@ struct AgentQuestionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.l) {
             Text(question.title)
-                .font(Theme.text(Theme.Size.headline, weight: .semibold))
-                .foregroundStyle(Theme.ink)
+                .headlineStyle()
                 .accessibilityAddTraits(.isHeader)
             // First what travels or runs (a path, a request line), in the wire voice; then what Bee says.
             let lines = question.detail.split(separator: "\n", maxSplits: 1).map(String.init)
@@ -40,8 +39,8 @@ struct AgentQuestionSheet: View {
                         .textSelection(.enabled)
                         .padding(Theme.Space.s)
                 }
-                .frame(maxHeight: 220)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.inkSecondary.opacity(0.3)))
+                .frame(maxHeight: ShellMetrics.agentContentMaxHeight)
+                .outlined()
                 .accessibilityLabel("What the fork changes")
             }
             DialogActions {
@@ -55,7 +54,7 @@ struct AgentQuestionSheet: View {
             }
         }
         .padding(Theme.Layout.pageInset)
-        .frame(width: 520)
+        .frame(width: ShellMetrics.sheetWidth)
         .onAppear { model.agents.questionAppeared(question.id) }
         .background(Theme.paper)
         .interactiveDismissDisabled()
@@ -70,10 +69,7 @@ struct AgentSettingsSection: View {
         @Bindable var model = model
         Section("Agents") {
             Toggle("Let AI agents use Bee", isOn: $model.settings.agentsEnabled)
-            Text("An agent connects through the relay shipped in Bee (MCP). It never gets a secret value, and Bee asks you before it sends anything.")
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Caption("An agent connects through the relay shipped in Bee (MCP). It never gets a secret value, and Bee asks you before it sends anything.")
             if model.settings.agentsEnabled {
                 Picker("They may", selection: $model.settings.agentAccess) {
                     Text("Read requests").tag(AgentAccess.read)

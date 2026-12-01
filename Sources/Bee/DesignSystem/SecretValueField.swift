@@ -76,7 +76,7 @@ struct SecretValueField: View {
             // table row the row's own lock toggle already says so.
             if isBordered {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: Theme.Size.caption))
+                    .font(Theme.text(Theme.Size.caption))
                     .foregroundStyle(Theme.inkSecondary)
                     .accessibilityLabel("Secret")
             }
@@ -117,7 +117,7 @@ struct SecretValueField: View {
                 .accessibilityLabel("Copy")
             }
             .buttonStyle(QuietButtonStyle())
-            .font(.system(size: Theme.Glyph.action))
+            .font(Theme.text(Theme.Glyph.action))
             .opacity(isVisible ? 1 : 0)
             .allowsHitTesting(isVisible)
         }

@@ -41,11 +41,16 @@ enum CodeLanguage: Hashable, Sendable {
 // MARK: - Outline
 
 extension View {
-    /// The 1 px outline that marks what can be written or pressed.
-    func outlined(isFocused: Bool = false, radius: CGFloat = Theme.Radius.field) -> some View {
+    /// The 1 px outline that marks what can be written or pressed. `isShown` false keeps its place without drawing
+    /// it, for what shows its outline only while pointed at.
+    func outlined(isFocused: Bool = false, isShown: Bool = true, radius: CGFloat = Theme.Radius.field) -> some View {
         overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(isFocused ? Theme.focus : Theme.outline, lineWidth: isFocused ? 2 : 1)
+                .strokeBorder(
+                    isFocused ? Theme.focus : Theme.outline,
+                    lineWidth: isFocused ? Theme.Layout.focusedOutlineWidth : Theme.Layout.outlineWidth
+                )
+                .opacity(isShown ? 1 : 0)
         )
     }
 }
@@ -159,7 +164,7 @@ struct SendButtonStyle: ButtonStyle {
                 .padding(.horizontal, Theme.Space.l)
                 .frame(minHeight: Theme.Layout.controlHeight)
                 .background(configuration.isPressed ? Theme.honeyPressed : Theme.honey, in: Capsule())
-                .opacity(isEnabled ? 1 : Theme.Opacity.disabled)
+                .opacity(isEnabled ? 1 : Theme.Opacity.faded)
                 .contentShape(Capsule())
         }
     }
@@ -220,7 +225,7 @@ struct QuietButtonStyle: ButtonStyle {
                     // The hover ground reaches past the label without moving it.
                     RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .fill(isEnabled && (isHovered || configuration.isPressed) ? Theme.rowHover : .clear)
-                        .padding(.horizontal, -Theme.Space.xs - 2)
+                        .padding(.horizontal, -Theme.Space.nudge)
                         .padding(.vertical, -Theme.Space.xs)
                 }
                 .contentShape(Rectangle())
@@ -316,7 +321,7 @@ struct StatusMark: View {
     var size: CGFloat = Theme.Size.headline
 
     var body: some View {
-        HStack(spacing: Theme.Space.xs + 2) {
+        HStack(spacing: Theme.Space.nudge) {
             CellMark(glyph, color: Theme.statusColor(code), size: size)
             Text("\(code) \(reason)")
                 .font(Theme.mono(size, weight: .semibold))

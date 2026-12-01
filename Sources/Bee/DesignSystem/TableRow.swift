@@ -13,8 +13,7 @@ struct TableCaptions: View {
         HStack(spacing: Theme.Space.s) {
             ForEach(columns, id: \.title) { column in
                 Text(column.title)
-                    .font(Theme.text(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
+                    .captionStyle()
                     .frame(width: column.width, alignment: .leading)
                     .frame(maxWidth: column.width == nil ? .infinity : nil, alignment: .leading)
             }

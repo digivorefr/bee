@@ -19,7 +19,7 @@ struct BeeApp: App {
         Window("Bee", id: "main") {
             RootView()
                 .environment(model)
-                .frame(minWidth: 760, minHeight: 480)
+                .frame(minWidth: ShellMetrics.windowMinSize.width, minHeight: ShellMetrics.windowMinSize.height)
                 .task {
                     await model.load()
                     #if DEBUG
@@ -29,21 +29,21 @@ struct BeeApp: App {
                 }
                 .task { await model.keepReadingCollectionFiles() }
         }
-        .defaultSize(width: 1280, height: 800)
+        .defaultSize(ShellMetrics.windowDefaultSize)
         .windowToolbarStyle(.unified)
         .commands { BeeCommands(model: model) }
 
         Window(WhatsNew.windowTitle, id: WhatsNew.windowID) {
             WhatsNewView()
         }
-        .defaultSize(width: 560, height: 640)
+        .defaultSize(ShellMetrics.whatsNewWindowDefaultSize)
         .windowResizability(.contentMinSize)
 
         Window(UpdateModel.windowTitle, id: UpdateModel.windowID) {
             UpdateView()
                 .environment(model)
         }
-        .defaultSize(width: 520, height: 420)
+        .defaultSize(ShellMetrics.updateWindowDefaultSize)
         .windowResizability(.contentMinSize)
 
         Settings {
