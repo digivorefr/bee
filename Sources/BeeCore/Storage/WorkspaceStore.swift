@@ -186,11 +186,12 @@ public actor WorkspaceStore {
     }
 
     /// Writes the files whose content changed, removes those of deleted collections and environments,
-    /// then replaces the vault content with the non-empty secret slots of the workspace.
+    /// then replaces the vault content with the non-empty secret slots of the workspace, plus those a file
+    /// that could not be opened, or was moved aside, may still refer to: such a file can be recovered.
     ///
-    /// While the vault is locked the vault is left untouched: the workspace was loaded without its
-    /// secret values, and writing those blanks would erase the stored ones. A vault failure is thrown
-    /// after the JSON files were written.
+    /// Locked, or with a file left unread, nothing is written: the workspace was loaded without what could
+    /// not be opened, and writing it would erase what is stored. A file that could not be opened is never
+    /// written over. A vault failure is thrown after the files were written.
     ///
     /// - Parameter secretsHydrated: false when `workspace` was captured while the vault was locked.
     ///   Its secret slots are blank, so the vault is left untouched even if it was unlocked since.

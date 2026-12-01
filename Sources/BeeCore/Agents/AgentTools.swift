@@ -507,8 +507,7 @@ public enum AgentReader {
     /// what to ask for when more follows. Bytes that are not text are counted, not shown.
     public static func body(_ body: Data, from offset: Int = 0, limit: Int = bodyPieceLimit) -> [String] {
         if body.looksBinary { return ["Body: \(body.count) bytes that are not text."] }
-        // As it was received: in UTF-8, or byte for byte in a charset Bee does not know.
-        let text = String(data: body, encoding: .utf8) ?? String(data: body, encoding: .isoLatin1) ?? ""
+        let text = body.receivedText
         let count = text.count
         guard offset == 0 || offset < count else { return ["The body has \(count) characters: nothing follows character \(offset)."] }
         let part = text.dropFirst(offset).prefix(limit)

@@ -42,6 +42,9 @@ public struct MCPRelay {
         ])]))
     }
 
+    /// What to do with one line the agent's program wrote: answer it at once (`initialize`, `tools/list`, an
+    /// error), hand a tool call to the application, drop a call the program gave up, or nothing (a
+    /// notification). The main entry point of the relay.
     public mutating func step(for line: String) -> Step {
         guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)), message.object != nil else {
             return .answer(Self.encode(.object(["jsonrpc": .string("2.0"), "id": .null, "error": Self.error(-32700, "Parse error")])))

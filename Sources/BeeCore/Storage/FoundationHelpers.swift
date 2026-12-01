@@ -17,4 +17,10 @@ extension FileManager {
 extension Data {
     /// True when the data holds a zero byte near its start: binary, not text in any charset Bee reads.
     var looksBinary: Bool { prefix(1024).contains(0) }
+
+    /// The data as text: in UTF-8, or byte for byte (Latin-1) when it is in a charset Bee does not know, so
+    /// no byte is lost or replaced.
+    var receivedText: String {
+        String(data: self, encoding: .utf8) ?? String(String.UnicodeScalarView(map(Unicode.Scalar.init)))
+    }
 }

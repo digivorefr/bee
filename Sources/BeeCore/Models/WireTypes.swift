@@ -130,8 +130,6 @@ public struct HTTPResponse: Hashable, Sendable {
         return mimeType == "application/json" || mimeType.hasSuffix("+json")
     }
 
-    /// The body decoded as text (UTF-8, then Latin-1 as a lossless fallback).
-    public var text: String {
-        String(data: body, encoding: .utf8) ?? String(decoding: body, as: UTF8.self)
-    }
+    /// The body as text: in UTF-8, or byte for byte (Latin-1) when it is in a charset Bee does not know.
+    public var text: String { body.receivedText }
 }

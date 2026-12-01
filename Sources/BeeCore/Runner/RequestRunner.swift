@@ -78,19 +78,28 @@ public enum RunFailure: String, Codable, Hashable, Sendable {
     }
 }
 
+/// What one run gave: the response or why there is none, what the scripts reported and changed, and what
+/// was sent, every secret masked.
 public struct RunOutcome: Sendable {
+    /// As received: a server may echo a credential back, so what is shown of it goes through `redactor`.
     public var response: HTTPResponse?
     /// Why there is no response (script failure, invalid request, network error), ready to show.
     public var errorMessage: String?
+    /// What kind of failure `errorMessage` says, for what to advise.
     public var failure: RunFailure?
+    /// True when the person stopped the exchange.
     public var wasCancelled: Bool { failure == .cancelled }
+    /// The tests both script phases recorded, their messages masked.
     public var tests: [TestResult]
     /// Console lines of both script phases, secrets masked.
     public var console: [ConsoleEntry]
+    /// What was sent, secrets masked; `nil` when the request could not be built.
     public var sentRequest: SentRequest?
+    /// The `{{names}}` no scope defines, in the order they appear.
     public var unresolvedVariables: [String]
     /// Changes scripts made to variables, to apply with `Workspace.apply(_:collectionID:)`.
     public var variableChanges: [VariableChange]
+    /// The entry to keep in the history, secrets masked.
     public var historyEntry: HistoryEntry
     /// Masks every secret known to this run. Apply it to anything shown from the response
     /// (a server may echo a credential back).

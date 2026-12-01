@@ -39,11 +39,13 @@ public enum JSONValue: Hashable, Sendable, Codable {
         }
     }
 
+    /// The member of that name of an object; `nil` for a missing member or a value that is not an object.
     public subscript(key: String) -> JSONValue? {
         if case .object(let members) = self { return members[key] }
         return nil
     }
 
+    /// Each accessor below gives the value when it is of that kind, `nil` otherwise: nothing is converted.
     public var object: [String: JSONValue]? {
         if case .object(let members) = self { return members }
         return nil

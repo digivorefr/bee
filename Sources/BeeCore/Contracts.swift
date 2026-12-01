@@ -6,12 +6,16 @@ import Foundation
 // MARK: - Secrets
 
 /// Stores secret values by slot id, encrypted at rest. Implementations are thread-safe.
+/// Where secret values are kept, each under the identifier of its slot (a secret row, variable or credential),
+/// and the key that seals Bee's files.
 public protocol SecretVault: AnyObject, Sendable {
+    /// The value kept for the slot, or `nil` when there is none.
     func secret(for id: UUID) throws -> String?
     /// `nil` or an empty string removes the entry.
     func setSecret(_ value: String?, for id: UUID) throws
     /// Replaces the whole content atomically; entries absent from `secrets` are dropped.
     func replaceAll(_ secrets: [UUID: String]) throws
+    /// Every value kept, by slot.
     func allSecrets() throws -> [UUID: String]
     /// Seals a file of the data folder with the key of the vault, bound to `context`, the name it is
     /// written as: without that key, which the Keychain gives Bee alone, the file tells nothing.
@@ -31,8 +35,9 @@ public protocol VaultKeyProvider: Sendable {
 
 // MARK: - HTTP
 
+/// What sends a request and receives its response: `URLSessionTransport`, or a double in tests.
 public protocol HTTPTransport: Sendable {
-    /// Performs the exchange. Honours task cancellation.
+    /// Performs the exchange. Honours task cancellation. Throws `TransportError` when no response came.
     func send(_ request: ResolvedRequest) async throws -> HTTPResponse
 }
 

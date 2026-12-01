@@ -184,6 +184,11 @@ public enum CurlCodec {
         var get = false, head = false, insecure = false, location = false, json = false
     }
 
+    /// The request a cURL command sends, as Bee holds it: the method (`-X`, or what the data implies), the
+    /// address split into its base and query rows, headers (one named like a credential is a secret), the
+    /// authorization (`-u`, `--oauth2-bearer` or an `Authorization` header, which wins), the body (`-d` and its
+    /// kin, `--json`, `-F`, `-G` which turns data into query rows) and the settings (`-k`, `-L`, `-m`).
+    /// Throws when the text is not a curl command, names no address, or misses the value of an option.
     public static func parse(_ command: String) throws(CurlParseError) -> RequestItem {
         var words = try ShellWords.split(command)
         if words.first == "$" { words.removeFirst() }
