@@ -4,10 +4,9 @@ import Testing
 
 @Suite struct LockedSnapshotTests {
     @Test func aSnapshotTakenWhileLockedNeverReachesTheVault() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bee-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let directory = try TemporaryDirectory()
         let vault = InMemoryVault()
-        let store = WorkspaceStore(directory: directory, vault: vault)
+        let store = WorkspaceStore(directory: directory.url, vault: vault)
 
         let environment = Environment(name: "Production", variables: [
             Variable(name: "apiToken", value: "keep-me-safe", isSecret: true),

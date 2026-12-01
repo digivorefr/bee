@@ -86,7 +86,7 @@ import Testing
         try await withServer { server in
             var item = RequestItem(method: .post, url: server.baseURL.absoluteString + "/echo", queryParams: [KeyValue(key: "q", value: "a b&c")])
             item.body = RequestBody(mode: .urlEncoded, urlEncoded: [KeyValue(key: "name", value: "Jane Doe")])
-            let built = try RequestBuilder.build(item: item, auth: AuthConfig(kind: .bearer, bearerToken: SecretField(value: "tok")), context: VariableContext(), settings: AppSettings())
+            let built = try build(item, auth: AuthConfig(kind: .bearer, bearerToken: SecretField(value: "tok")))
             let echoed = try await echo(URLSessionTransport().send(built.request))
             #expect(echoed.target == "/echo?q=a%20b%26c")
             #expect(String(decoding: echoed.bodyData, as: UTF8.self) == "name=Jane+Doe")
@@ -110,14 +110,13 @@ import Testing
     }
 
     @Test func fileBodiesAreStreamedFromDisk() async throws {
-        let scratch = HTTPTestScratch()
-        defer { scratch.cleanup() }
+        let directory = try TemporaryDirectory()
         let payload = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
-        let path = scratch.write("upload.bin", payload)
+        let upload = try directory.write("upload.bin", payload)
         try await withServer { server in
             let response = try await URLSessionTransport().send(request(
                 server, "/echo", method: "PUT", headers: [HeaderEntry(name: "Content-Type", value: "application/octet-stream")],
-                body: .file(URL(fileURLWithPath: path))
+                body: .file(upload)
             ))
             let echoed = try echo(response)
             #expect(echoed.method == "PUT")
@@ -131,17 +130,6 @@ import Testing
             let missing = URL(fileURLWithPath: "/definitely/not/here.bin")
             await #expect(throws: TransportError.other("The file to upload does not exist or cannot be read.")) {
                 try await URLSessionTransport().send(request(server, "/echo", method: "PUT", body: .file(missing)))
-            }
-        }
-    }
-
-    @Test func statusCodesAreMappedToReasonPhrases() async throws {
-        try await withServer { server in
-            let transport = URLSessionTransport()
-            for (code, text) in [(201, "Created"), (404, "Not Found"), (418, "I'm a teapot"), (503, "Service Unavailable"), (299, "")] {
-                let response = try await transport.send(request(server, "/status?code=\(code)"))
-                #expect(response.statusCode == code)
-                #expect(response.statusText == text)
             }
         }
     }

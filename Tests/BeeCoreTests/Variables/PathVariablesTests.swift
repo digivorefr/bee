@@ -217,14 +217,14 @@ import Testing
             environment: [Variable(name: "baseUrl", value: "https://api.example.com")],
             collection: [Variable(name: "ticketId", value: "T-42")]
         )
-        let output = try RequestBuilder.build(item: item, auth: AuthConfig(kind: .none), context: context, settings: AppSettings())
+        let output = try build(item, context: context)
         #expect(output.request.url.absoluteString == "https://api.example.com/tickets/T-42/comments/c%201?page=2")
         #expect(output.unresolvedVariables.isEmpty)
     }
 
     @Test func theBuilderReportsAPathVariableWithoutValue() throws {
         let item = RequestItem(url: "https://api.example.com/tickets/:ticketId")
-        let output = try RequestBuilder.build(item: item, auth: AuthConfig(kind: .none), context: VariableContext(), settings: AppSettings())
+        let output = try build(item)
         #expect(output.unresolvedVariables == ["ticketId"])
     }
 
@@ -234,10 +234,10 @@ import Testing
             url: "ftp://example.com/:token", pathVariables: [KeyValue(key: "token", value: "s3cr3t-value", isSecret: true)]
         )
         #expect(throws: RequestBuildError.self) {
-            _ = try RequestBuilder.build(item: item, auth: AuthConfig(kind: .none), context: VariableContext(), settings: AppSettings())
+            _ = try build(item)
         }
         #expect(throws: RequestBuildError.invalidURL("ftp://example.com/:token")) {
-            _ = try RequestBuilder.build(item: withSecret, auth: AuthConfig(kind: .none), context: VariableContext(), settings: AppSettings())
+            _ = try build(withSecret)
         }
     }
 
@@ -269,7 +269,7 @@ import Testing
             body: RequestBody(mode: .raw, raw: "{\"otp\": \"{{otp}}\", \"at\": {{$timestamp}}}")
         )
         let context = VariableContext(environment: [Variable(name: "otp", value: "55", isSecret: true)])
-        let output = try RequestBuilder.build(item: item, auth: item.auth, context: context, settings: AppSettings())
+        let output = try build(item, auth: item.auth, context: context)
 
         #expect(output.request.url.absoluteString == "https://api.example.com/reset/123?fixed=1&code=77&via=55&plain=a%20b&k=zz")
         #expect(output.shownURL == "https://api.example.com/reset/••••••?fixed=1&code=••••••&via=••••••&plain=a%20b&k=••••••")
@@ -293,7 +293,7 @@ import Testing
             queryParams: [KeyValue(key: "q", value: "é")],
             auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "u"), basicPassword: SecretField(value: "p"))
         )
-        let output = try RequestBuilder.build(item: item, auth: item.auth, context: VariableContext(), settings: AppSettings())
+        let output = try build(item, auth: item.auth)
         #expect(output.shownURL == output.request.url.absoluteString)
         #expect(output.shownHeaders.first { $0.name == "Authorization" }?.value == "Basic ••••••")
         #expect(output.shownHeaders.count == output.request.headers.count)

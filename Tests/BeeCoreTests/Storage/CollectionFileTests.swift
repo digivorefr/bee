@@ -332,6 +332,317 @@ import Testing
         #expect(pruned.variables[0].value == "https://api.example.com")
     }
 
+    // MARK: Three ways, both sides
+
+    /// The collection as its file gives it back.
+    private func file(_ collection: Collection) throws -> Collection {
+        try CollectionFile.read(try CollectionFile.data(for: collection))
+    }
+
+    /// A folder of four requests, then one request.
+    private static func ordered() -> Collection {
+        let requests = ["A", "B", "C", "D"].map { CollectionNode.request(RequestItem(name: $0, url: "https://h/\($0)")) }
+        return Collection(name: "Ordered", items: [
+            .folder(Folder(name: "Group", items: requests)), .request(RequestItem(name: "Top", url: "https://h/top")),
+        ])
+    }
+
+    /// `collection` with the content of its folder changed.
+    private func changing(
+        _ collection: Collection, folder id: UUID, _ change: (inout [CollectionNode]) -> Void
+    ) throws -> Collection {
+        var changed = collection
+        var folder = try #require(changed.folder(id: id))
+        change(&folder.items)
+        changed.update(folder)
+        return changed
+    }
+
+    /// The nodes of `nodes` named `names`, in that order.
+    private func nodes(_ names: [String], from nodes: [CollectionNode]) -> [CollectionNode] {
+        names.compactMap { name in nodes.first { $0.name == name } }
+    }
+
+    @Test func whenBothSidesChangeTheSamePartOfARequestTheFileWins() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let login = try #require(base.allRequests.first)
+        var mine = login
+        mine.name = "Sign in here"
+        mine.url = "{{baseUrl}}/users/:userId/here"
+        mine.body.raw = "{\"a\": \"here\"}"
+        mine.preRequestScript = "console.log('here')"
+        var local = base
+        local.update(mine)
+        var theirs = login
+        theirs.name = "Sign in there"
+        theirs.url = "{{baseUrl}}/users/:userId/there"
+        theirs.body.raw = "{\"a\": \"there\"}"
+        theirs.preRequestScript = "console.log('there')"
+        var changed = base
+        changed.update(theirs)
+
+        let merged = try #require(CollectionFile.merge(file: try file(changed), base: known, into: local).request(id: login.id))
+        #expect(merged.name == "Sign in there")
+        #expect(merged.url == "{{baseUrl}}/users/:userId/there")
+        #expect(merged.body.raw == "{\"a\": \"there\"}")
+        #expect(merged.preRequestScript == "console.log('there')")
+        // The parts neither side changed keep what only this Mac holds.
+        #expect(merged.headers == login.headers)
+        #expect(merged.queryParams == login.queryParams)
+        #expect(merged.auth == login.auth)
+        #expect(merged.body.urlEncoded == login.body.urlEncoded)
+    }
+
+    @Test func whenBothSidesRenameTheFileWins() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let folderID = base.items[0].id
+        func renamed(_ side: String) throws -> Collection {
+            var collection = base
+            collection.name = "API \(side)"
+            collection.notes = "Notes \(side)"
+            var folder = try #require(collection.folder(id: folderID))
+            folder.name = "Auth \(side)"
+            folder.notes = "Folder notes \(side)"
+            collection.update(folder)
+            return collection
+        }
+        let local = try renamed("here")
+
+        let merged = CollectionFile.merge(file: try file(renamed("there")), base: known, into: local)
+        #expect(merged.name == "API there")
+        #expect(merged.notes == "Notes there")
+        #expect(merged.folder(id: folderID)?.name == "Auth there")
+        #expect(merged.folder(id: folderID)?.notes == "Folder notes there")
+        // A file that changed none of it leaves what was renamed here.
+        #expect(CollectionFile.merge(file: known, base: known, into: local) == local)
+    }
+
+    @Test func aVariableBothSidesChangedTakesTheFlagsOfTheFileAndTheValueHeldHere() throws {
+        var base = Self.collection()
+        base.variables.append(Variable(name: "tenant", value: "acme", isEnabled: false))
+        let known = try file(base)
+        // Here: baseUrl turned off with another value, tenant turned on.
+        var local = base
+        local.variables[0].isEnabled = false
+        local.variables[0].value = "https://here.example.com"
+        local.variables[2].isEnabled = true
+        // In the file: baseUrl turned off too and made secret, tenant turned on too, apiToken turned off.
+        var theirs = base
+        theirs.variables[0].isEnabled = false
+        theirs.variables[0].isSecret = true
+        theirs.variables[1].isEnabled = false
+        theirs.variables[2].isEnabled = true
+
+        let merged = CollectionFile.merge(file: try file(theirs), base: known, into: local)
+        #expect(merged.variables.map(\.name) == ["baseUrl", "apiToken", "tenant"])
+        #expect(merged.variables.map(\.isEnabled) == [false, false, true])
+        #expect(merged.variables.map(\.isSecret) == [true, true, false])
+        #expect(merged.variables.map(\.value) == ["https://here.example.com", "sk-variable", "acme"])
+        #expect(merged.variables.map(\.id) == local.variables.map(\.id))
+    }
+
+    @Test func aFolderReorderedOnOneSideKeepsThatOrder() throws {
+        let base = Self.ordered()
+        let known = try file(base)
+        let groupID = base.items[0].id
+        func names(_ collection: Collection) -> [String] { collection.folder(id: groupID)?.items.map(\.name) ?? [] }
+
+        // Reordered here, while the file renames A: the order made here stands, with the file's name.
+        let reorderedHere = try changing(base, folder: groupID) { $0 = nodes(["C", "A", "D", "B"], from: $0) }
+        let renamedThere = try changing(base, folder: groupID) { items in
+            guard case .request(var first) = items[0] else { return }
+            first.name = "A there"
+            items[0] = .request(first)
+        }
+        #expect(names(CollectionFile.merge(file: try file(renamedThere), base: known, into: reorderedHere)) == ["C", "A there", "D", "B"])
+
+        // Reordered in the file, while B is renamed here: the file's order, with the name given here.
+        let reorderedThere = try changing(base, folder: groupID) { $0 = nodes(["B", "D", "C", "A"], from: $0) }
+        let renamedHere = try changing(base, folder: groupID) { items in
+            guard case .request(var second) = items[1] else { return }
+            second.name = "B here"
+            items[1] = .request(second)
+        }
+        #expect(names(CollectionFile.merge(file: try file(reorderedThere), base: known, into: renamedHere)) == ["B here", "D", "C", "A"])
+
+        // The top of the collection likewise.
+        var topReversed = base
+        topReversed.items.reverse()
+        #expect(CollectionFile.merge(file: known, base: known, into: topReversed).items.map(\.name) == ["Top", "Group"])
+        #expect(CollectionFile.merge(file: try file(topReversed), base: known, into: base).items.map(\.name) == ["Top", "Group"])
+    }
+
+    @Test func aFolderReorderedOnBothSidesTakesTheFileOrderThenWhatWasAddedHere() throws {
+        let base = Self.ordered()
+        let known = try file(base)
+        let groupID = base.items[0].id
+        // Here: B goes, E comes, the rest moves.
+        let local = try changing(base, folder: groupID) { items in
+            items = nodes(["D", "A", "C"], from: items)
+            items.insert(.request(RequestItem(name: "E", url: "https://h/E")), at: 1)
+        }
+        // In the file: F comes, the rest moves.
+        let theirs = try changing(base, folder: groupID) { items in
+            items = nodes(["C", "B", "A", "D"], from: items)
+            items.insert(.request(RequestItem(name: "F", url: "https://h/F")), at: 1)
+        }
+
+        let merged = CollectionFile.merge(file: try file(theirs), base: known, into: local)
+        // The file's order without B, removed here, then E, added here.
+        #expect(merged.folder(id: groupID)?.items.map(\.name) == ["C", "F", "A", "D", "E"])
+        #expect(merged.items.map(\.name) == ["Group", "Top"])
+    }
+
+    @Test func aRequestDeletedOnOneSideAndEditedOnTheOtherIsDeleted() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let login = try #require(base.allRequests.first)
+        let ping = try #require(base.allRequests.last)
+        var edited = base
+        var newPing = ping
+        newPing.url = "{{baseUrl}}/ping/v2"
+        edited.update(newPing)
+        var newLogin = login
+        newLogin.body.raw = "{\"a\": 3}"
+        edited.update(newLogin)
+        var deleted = base
+        deleted.remove(id: ping.id)
+        deleted.remove(id: login.id)
+
+        // Deleted in the file, edited here.
+        let deletedThere = CollectionFile.merge(file: try file(deleted), base: known, into: edited)
+        #expect(deletedThere.allRequests.isEmpty)
+        #expect(deletedThere.items.map(\.id) == [base.items[0].id])
+        // Deleted here, edited in the file.
+        let deletedHere = CollectionFile.merge(file: try file(edited), base: known, into: deleted)
+        #expect(deletedHere.allRequests.isEmpty)
+        #expect(deletedHere.items.map(\.id) == [base.items[0].id])
+    }
+
+    @Test func whatBothSidesDeletedStaysDeleted() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let ping = try #require(base.allRequests.last)
+        var deleted = base
+        deleted.remove(id: ping.id)
+        #expect(CollectionFile.merge(file: try file(deleted), base: known, into: deleted) == deleted)
+
+        // A folder too, with what it holds.
+        var withoutFolder = base
+        withoutFolder.remove(id: base.items[0].id)
+        let merged = CollectionFile.merge(file: try file(withoutFolder), base: known, into: withoutFolder)
+        #expect(merged == withoutFolder)
+        #expect(merged.allRequests.map(\.name) == ["Ping"])
+    }
+
+    @Test(.disabled("BUG: a request deleted on one side but moved on the other comes back instead of staying deleted"))
+    func aRequestDeletedOnOneSideAndMovedOnTheOtherIsDeleted() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let folderID = base.items[0].id
+        let ping = try #require(base.allRequests.last)
+        var moved = base
+        moved.remove(id: ping.id)
+        moved.insert(.request(ping), inFolder: folderID)
+        var deleted = base
+        deleted.remove(id: ping.id)
+
+        // Deleted in the file, moved into the folder here: deleted, as an edit made here would be.
+        let deletedThere = CollectionFile.merge(file: try file(deleted), base: known, into: moved)
+        #expect(deletedThere.request(id: ping.id) == nil)
+        #expect(deletedThere.allRequests.map(\.name) == ["Login"])
+        // Deleted here, moved into the folder in the file.
+        let deletedHere = CollectionFile.merge(file: try file(moved), base: known, into: deleted)
+        #expect(deletedHere.request(id: ping.id) == nil)
+        #expect(deletedHere.allRequests.map(\.name) == ["Login"])
+    }
+
+    @Test func theSettingsOfARequestAreOnePartMergedLikeTheOthers() throws {
+        let base = Self.collection()
+        let known = try file(base)
+        let login = try #require(base.allRequests.first)
+        func with(_ change: (inout RequestItem) -> Void) -> Collection {
+            var request = login
+            change(&request)
+            var collection = base
+            collection.update(request)
+            return collection
+        }
+        let settingsThere = RequestSettings(timeout: 30, followRedirects: true, verifyTLS: false)
+        let settingsHere = RequestSettings(timeout: 12, followRedirects: nil, verifyTLS: true)
+
+        // What the file says of them.
+        let written = try CollectionFile.document(in: try CollectionFile.data(for: with { $0.settings = settingsThere }))
+        let entry = try #require(written["item"]?.array?.first?["item"]?.array?.first)
+        #expect(entry["beeTimeout"] == .number(30))
+        #expect(entry["protocolProfileBehavior"]?["followRedirects"]?.bool == true)
+        #expect(entry["protocolProfileBehavior"]?["strictSSL"]?.bool == false)
+
+        // Changed in the file, while the address changes here: both stand.
+        let fromFile = CollectionFile.merge(
+            file: try file(with { $0.settings = settingsThere }), base: known, into: with { $0.url = "{{baseUrl}}/here" }
+        )
+        #expect(fromFile.request(id: login.id)?.settings == settingsThere)
+        #expect(fromFile.request(id: login.id)?.url == "{{baseUrl}}/here")
+        // Changed here, while the address changes in the file: both stand.
+        let fromHere = CollectionFile.merge(
+            file: try file(with { $0.url = "{{baseUrl}}/there" }), base: known, into: with { $0.settings = settingsHere }
+        )
+        #expect(fromHere.request(id: login.id)?.settings == settingsHere)
+        #expect(fromHere.request(id: login.id)?.url == "{{baseUrl}}/there")
+        // Changed on both sides: the file's, whole.
+        let both = CollectionFile.merge(
+            file: try file(with { $0.settings = settingsThere }), base: known, into: with { $0.settings = settingsHere }
+        )
+        #expect(both.request(id: login.id)?.settings == settingsThere)
+    }
+
+    @Test func aBaseOfAnotherCollectionIsIgnored() throws {
+        let base = Self.collection()
+        let login = try #require(base.allRequests.first)
+        let ping = try #require(base.allRequests.last)
+        var local = base
+        var mine = login
+        mine.url = "{{baseUrl}}/users/:userId/signin"
+        local.update(mine)
+        var theirs = base
+        theirs.remove(id: ping.id)
+        let changed = try file(theirs)
+        var elsewhere = try file(base)
+        elsewhere.id = UUID()
+
+        let merged = CollectionFile.merge(file: changed, base: elsewhere, into: local)
+        #expect(merged == CollectionFile.merge(file: changed, into: local))
+        // As without a base: nothing held here is removed, and the file wins where the two differ.
+        #expect(merged.request(id: ping.id) != nil)
+        #expect(merged.request(id: login.id)?.url == login.url)
+        // The base of this collection tells both changes apart.
+        let informed = CollectionFile.merge(file: changed, base: try file(base), into: local)
+        #expect(informed.request(id: ping.id) == nil)
+        #expect(informed.request(id: login.id)?.url == mine.url)
+    }
+
+    @Test func anIdentifierRepeatedInAFileIsGivenAgainOnce() throws {
+        let repeated = UUID()
+        let twice = """
+        {"info": {"_postman_id": "\(UUID().uuidString)", "name": "Twice", "schema": "\(CollectionFile.schema)", "beeSecrets": "marked"},
+         "item": [{"id": "\(repeated.uuidString)", "name": "One", "request": {"method": "GET", "url": "https://h/1"}},
+            {"id": "\(repeated.uuidString)", "name": "Group", "item": [
+              {"id": "\(repeated.uuidString)", "name": "Two", "request": {"method": "GET", "url": "https://h/2"}}]}]}
+        """
+        let document = try CollectionFile.document(in: Data(twice.utf8))
+        let read = try CollectionFile.collection(in: CollectionFile.identified(document, as: UUID(), like: nil))
+        #expect(read.allRequests.map(\.name) == ["One", "Two"])
+        // The first keeps it; the others get new ones.
+        #expect(read.items.first?.id == repeated)
+        let ids = [read.items[0].id, read.items[1].id, read.allRequests[1].id]
+        #expect(Set(ids).count == 3)
+        // Nothing is dropped as a repeat once merged.
+        #expect(CollectionFile.merge(file: read, into: Collection(id: read.id, name: "Twice")).allRequests.map(\.name) == ["One", "Two"])
+    }
+
     // MARK: Files of other tools
 
     @Test func aFileWithoutIdentifiersKeepsWhatBeeDoesNotModelAndTheSecretsHeldHere() throws {

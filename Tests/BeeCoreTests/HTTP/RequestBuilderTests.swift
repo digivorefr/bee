@@ -5,15 +5,6 @@ import Testing
 @Suite struct RequestBuilderTests {
     // MARK: Helpers
 
-    private func build(
-        _ item: RequestItem, auth: AuthConfig = AuthConfig(kind: .none), vars: [String: String] = [:],
-        secrets: [String: String] = [:], settings: AppSettings = AppSettings()
-    ) throws(RequestBuildError) -> BuildOutput {
-        let context = VariableContext(environment: vars.map { Variable(name: $0.key, value: $0.value) }
-            + secrets.map { Variable(name: $0.key, value: $0.value, isSecret: true) })
-        return try RequestBuilder.build(item: item, auth: auth, context: context, settings: settings)
-    }
-
     private func url(_ address: String, params: [KeyValue] = []) throws -> String {
         try build(RequestItem(url: address, queryParams: params)).request.url.absoluteString
     }
@@ -303,10 +294,9 @@ import Testing
     }
 
     @Test func multipartBodyLayout() throws {
-        let scratch = HTTPTestScratch()
-        defer { scratch.cleanup() }
-        let textPath = scratch.write("notes.txt", "file body")
-        let blobPath = scratch.write("blob.unknownext", Data([0, 1, 2, 255]))
+        let directory = try TemporaryDirectory()
+        let textPath = try directory.write("notes.txt", "file body").path
+        let blobPath = try directory.write("blob.unknownext", Data([0, 1, 2, 255])).path
         var body = RequestBody(mode: .formData)
         body.formData = [
             FormField(key: "title", value: "Hello {{who}}"),
@@ -360,12 +350,11 @@ import Testing
         }
     }
 
-    @Test func aDirectoryIsNotAFile() {
-        let scratch = HTTPTestScratch()
-        defer { scratch.cleanup() }
+    @Test func aDirectoryIsNotAFile() throws {
+        let directory = try TemporaryDirectory()
         var body = RequestBody(mode: .formData)
-        body.formData = [FormField(key: "doc", kind: .file, value: scratch.directory.path)]
-        #expect(throws: RequestBuildError.fileNotFound(scratch.directory.path)) {
+        body.formData = [FormField(key: "doc", kind: .file, value: directory.url.path)]
+        #expect(throws: RequestBuildError.fileNotFound(directory.url.path)) {
             try build(RequestItem(url: "http://h", body: body))
         }
         #expect(throws: RequestBuildError.fileNotFound("")) {
@@ -374,10 +363,9 @@ import Testing
     }
 
     @Test func binaryBodyIsStreamedFromDisk() throws {
-        let scratch = HTTPTestScratch()
-        defer { scratch.cleanup() }
-        let png = scratch.write("pic.png", Data([0x89, 0x50]))
-        let unknown = scratch.write("data.zzz", "x")
+        let directory = try TemporaryDirectory()
+        let png = try directory.write("pic.png", Data([0x89, 0x50])).path
+        let unknown = try directory.write("data.zzz", "x").path
         let output = try build(RequestItem(method: .put, url: "http://h", body: RequestBody(mode: .binary, binaryPath: png)))
         #expect(output.request.body == .file(URL(fileURLWithPath: png)))
         #expect(output.request.header("Content-Type") == "image/png")

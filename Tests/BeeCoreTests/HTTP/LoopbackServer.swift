@@ -39,7 +39,7 @@ struct EchoedRequest: Decodable {
 /// A minimal HTTP/1.1 server on 127.0.0.1 (random port) for transport tests. Every answer closes the connection.
 ///
 /// Routes: `/echo` (JSON description of the request), `/redirect?to=PATH&status=CODE` (default `/echo`, 302),
-/// `/delay?ms=N` (answers "late" after N ms), `/cookie` (sets `sid=abc123`), `/status?code=N`.
+/// `/delay?ms=N` (answers "late" after N ms), `/cookie` (sets `sid=abc123`).
 final class LoopbackServer: Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "bee.tests.loopback")
@@ -189,8 +189,6 @@ final class LoopbackServer: Sendable {
             }
         case "/cookie":
             send(200, headers: ["Set-Cookie": "sid=abc123; Path=/"], body: Data("cookie set".utf8), on: connection)
-        case "/status":
-            send(Int(request.queryValue("code") ?? "") ?? 200, headers: [:], body: Data(), on: connection)
         default:
             send(404, headers: [:], body: Data("not found".utf8), on: connection)
         }

@@ -137,6 +137,84 @@ import Testing
         #expect(!notUsed.usedSecret)
     }
 
+    @Test func aVariableWhoseValueIsEmptyIsResolved() {
+        let result = TemplateEngine.render("a{{empty}}b", in: context(["empty": ""]))
+        #expect(result.text == "ab")
+        #expect(result.unresolved.isEmpty)
+    }
+
+    @Test func aDisabledVariableIsUnresolved() {
+        let off = TemplateEngine.render("{{a}}", in: VariableContext(environment: [Variable(name: "a", value: "x", isEnabled: false)]))
+        #expect(off.text == "{{a}}")
+        #expect(off.unresolved == ["a"])
+        // Nor does it hide an enabled one of a lower scope.
+        let fallback = VariableContext(
+            environment: [Variable(name: "a", value: "env", isEnabled: false)], collection: [Variable(name: "a", value: "col")]
+        )
+        #expect(TemplateEngine.render("{{a}}", in: fallback).text == "col")
+    }
+
+    @Test func expansionsStopAtTheLimit() {
+        let limit = TemplateEngine.maxExpansions
+        let atLimit = TemplateEngine.render(String(repeating: "{{a}}", count: limit), in: context(["a": "x"]))
+        #expect(atLimit.text == String(repeating: "x", count: limit))
+        #expect(atLimit.unresolved.isEmpty)
+
+        let beyond = TemplateEngine.render(String(repeating: "{{a}}", count: limit + 1), in: context(["a": "x"]))
+        #expect(beyond.text == String(repeating: "x", count: limit) + "{{a}}")
+        #expect(beyond.unresolved == ["a"])
+
+        // A nested expansion counts too: each {{b}} costs two.
+        let nested = TemplateEngine.render(String(repeating: "{{b}}", count: limit / 2 + 1), in: context(["b": "{{a}}", "a": "x"]))
+        #expect(nested.text == String(repeating: "x", count: limit / 2) + "{{b}}")
+        #expect(nested.unresolved == ["b"])
+    }
+
+    // MARK: shown
+
+    @Test func shownMasksASecretWhateverItsLength() {
+        for secret in ["a", "ab", "s3cret", String(repeating: "x", count: 200)] {
+            let result = TemplateEngine.render("Bearer {{token}}", in: context(secrets: ["token": secret]))
+            #expect(result.text == "Bearer \(secret)")
+            #expect(result.shown == "Bearer \(Redactor.mask)")
+        }
+        let plain = TemplateEngine.render("{{a}}", in: context(["a": "x"]))
+        #expect(plain.shown == plain.text)
+    }
+
+    @Test func anEmptySecretIsShownEmpty() {
+        let result = TemplateEngine.render("[{{token}}]", in: context(secrets: ["token": ""]))
+        #expect(result.text == "[]")
+        #expect(result.shown == "[]")
+        #expect(result.unresolved.isEmpty)
+        #expect(result.usedSecret)
+    }
+
+    @Test func aSecretNestedInAPlainVariableIsMasked() {
+        let result = TemplateEngine.render("{{header}}; v={{plain}}", in: VariableContext(environment: [
+            Variable(name: "header", value: "Bearer {{token}}"), Variable(name: "plain", value: "1"),
+            Variable(name: "token", value: "s3cret", isSecret: true),
+        ]))
+        #expect(result.text == "Bearer s3cret; v=1")
+        #expect(result.shown == "Bearer \(Redactor.mask); v=1")
+    }
+
+    @Test func aDynamicValueIsTheSameInTextAndShown() {
+        let result = TemplateEngine.render("{{$uuid}}:{{token}}:{{id}}", in: context(["id": "req-{{$uuid}}"], secrets: ["token": "s3cret"]))
+        #expect(result.text.contains("s3cret"))
+        #expect(result.shown == result.text.replacingOccurrences(of: "s3cret", with: Redactor.mask))
+    }
+
+    // MARK: isPlaceholderOnly
+
+    @Test(arguments: [
+        ("", false), ("  ", false), ("{{a}}", true), (" {{a}} {{b}} ", true), ("x{{a}}", false), ("{{}}", false),
+        ("\n{{$uuid}}\t", true), ("{{a}}.", false),
+    ])
+    func placeholderOnly(text: String, expected: Bool) {
+        #expect(TemplateEngine.isPlaceholderOnly(text) == expected)
+    }
+
     @Test func scopePrecedenceFollowsTheContext() {
         let scoped = VariableContext(
             locals: ["a": "local"],
@@ -176,6 +254,13 @@ import Testing
             let value = Int(TemplateEngine.render("{{$randomInt}}", in: context()).text)
             #expect((0...1000).contains(value ?? -1))
         }
+    }
+
+    @Test func aDynamicNameMayHaveSpacesInsideTheBraces() {
+        #expect(TemplateEngine.tokens(in: "{{ $uuid }}").map(\.kind) == [.dynamic(name: "$uuid")])
+        let result = TemplateEngine.render("{{ $uuid }}", in: context())
+        #expect(matches(result.text, "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))
+        #expect(result.unresolved.isEmpty)
     }
 
     @Test func dynamicOccurrencesAreIndependent() {

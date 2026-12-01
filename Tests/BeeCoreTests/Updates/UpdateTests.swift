@@ -118,12 +118,6 @@ import Testing
 @Suite struct UpdateInstallerTests {
     private let files = FileManager.default
 
-    private func temporaryFolder() throws -> URL {
-        let folder = files.temporaryDirectory.appendingPathComponent("bee-update-\(UUID().uuidString)")
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }
-
     @discardableResult
     private func run(_ tool: String, _ arguments: String...) throws -> Int32 {
         let process = Process()
@@ -160,10 +154,9 @@ import Testing
     }
 
     @Test func unpacksValidatesAndReplaces() throws {
-        let root = try temporaryFolder()
-        defer { try? files.removeItem(at: root) }
-        let installedFolder = root.appendingPathComponent("Applications")
-        let stage = root.appendingPathComponent("stage/Bee-2.0.0")
+        let root = try TemporaryDirectory()
+        let installedFolder = root.file("Applications")
+        let stage = root.file("stage/Bee-2.0.0")
         try files.createDirectory(at: installedFolder, withIntermediateDirectories: true)
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         let installed = try makeApplication(in: installedFolder, version: "1.0.0")
@@ -171,7 +164,7 @@ import Testing
         try Data("license".utf8).write(to: stage.appendingPathComponent("LICENSE.md"))
 
         // Packaged as the release script does.
-        let archive = root.appendingPathComponent("Bee-2.0.0.zip")
+        let archive = root.file("Bee-2.0.0.zip")
         #expect(try run("/usr/bin/ditto", "-c", "-k", "--norsrc", "--keepParent", stage.path, archive.path) == 0)
 
         #expect(UpdateInstaller.blocker(forReplacing: installed) == nil)
@@ -190,9 +183,8 @@ import Testing
     }
 
     @Test func refusesAnotherApplicationAnotherVersionOrAnAlteredOne() throws {
-        let root = try temporaryFolder()
-        defer { try? files.removeItem(at: root) }
-        let app = try makeApplication(in: root, version: "2.0.0")
+        let root = try TemporaryDirectory()
+        let app = try makeApplication(in: root.url, version: "2.0.0")
         let expected = try #require(SemanticVersion("2.0.0"))
         let other = try #require(SemanticVersion("2.0.1"))
 
@@ -210,38 +202,35 @@ import Testing
             try UpdateInstaller.validate(app, bundleIdentifier: "com.example.app", version: expected)
         }
         #expect(throws: UpdateInstallError.self) {
-            try UpdateInstaller.validate(root, bundleIdentifier: "com.example.app", version: expected)
+            try UpdateInstaller.validate(root.url, bundleIdentifier: "com.example.app", version: expected)
         }
     }
 
     @Test func anArchiveWithoutTheApplicationIsRefused() throws {
-        let root = try temporaryFolder()
-        defer { try? files.removeItem(at: root) }
-        let stage = root.appendingPathComponent("stage")
+        let root = try TemporaryDirectory()
+        let stage = root.file("stage")
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: stage.appendingPathComponent("readme.txt"))
-        let archive = root.appendingPathComponent("a.zip")
+        let archive = root.file("a.zip")
         #expect(try run("/usr/bin/ditto", "-c", "-k", "--keepParent", stage.path, archive.path) == 0)
-        let out = root.appendingPathComponent("out")
+        let out = root.file("out")
         #expect(throws: UpdateInstallError.wrongApplication("Bee.app is not in the archive.")) {
             try UpdateInstaller.unpack(archive, into: out, applicationName: "Bee.app")
         }
         #expect(throws: UpdateInstallError.self) {
-            try UpdateInstaller.unpack(root.appendingPathComponent("missing.zip"), into: out, applicationName: "Bee.app")
+            try UpdateInstaller.unpack(root.file("missing.zip"), into: out, applicationName: "Bee.app")
         }
     }
 
     @Test func saysWhyACopyCannotBeReplaced() throws {
-        let root = try temporaryFolder()
-        defer {
-            try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.appendingPathComponent("locked").path)
-            try? files.removeItem(at: root)
-        }
+        let root = try TemporaryDirectory()
+        // Writable again before the directory is removed.
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.file("locked").path) }
         #expect(UpdateInstaller.blocker(forReplacing: URL(fileURLWithPath: "/usr/local/bin/bee")) == .notAnApplication)
         let translocated = URL(fileURLWithPath: "/private/var/folders/x/T/AppTranslocation/ABC/d/Bee.app")
         #expect(UpdateInstaller.blocker(forReplacing: translocated) == .translocated)
 
-        let locked = root.appendingPathComponent("locked")
+        let locked = root.file("locked")
         try files.createDirectory(at: locked, withIntermediateDirectories: true)
         let app = try makeApplication(in: locked, version: "1.0.0")
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
@@ -268,10 +257,9 @@ import Testing
 struct UpdateRelaunchSelfTest {
     @Test func opensTheApplicationOnlyOnceTheProcessHasEnded() async throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent("bee-relaunch-\(UUID().uuidString)")
-        defer { try? files.removeItem(at: root) }
-        let app = root.appendingPathComponent("Marker.app")
-        let marker = root.appendingPathComponent("launched")
+        let root = try TemporaryDirectory()
+        let app = root.file("Marker.app")
+        let marker = root.file("launched")
         try files.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
         let executable = app.appendingPathComponent("Contents/MacOS/Marker")
         try Data("#!/bin/sh\necho launched > \"\(marker.path)\"\n".utf8).write(to: executable)

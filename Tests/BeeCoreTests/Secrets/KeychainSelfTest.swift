@@ -24,11 +24,10 @@ struct KeychainSelfTest {
     }
 
     @Test func vaultRoundTripsThroughTheKeychain() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bee-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let directory = try TemporaryDirectory()
         let provider = KeychainKeyProvider(service: "com.digivore.bee.vault.selftest", account: "vault-\(UUID().uuidString)")
         defer { try? provider.deleteKey() }
-        let file = directory.appendingPathComponent("secrets.vault")
+        let file = directory.file("secrets.vault")
         let id = UUID()
 
         let vault = EncryptedFileVault(fileURL: file, keyProvider: provider)

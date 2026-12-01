@@ -22,6 +22,23 @@ import Testing
         #expect(throws: CurlParseError.self) { try ShellWords.split(text) }
     }
 
+    @Test func aBackslashEndingTheTextEscapesNothing() throws {
+        // As in bash.
+        #expect(try ShellWords.split("curl https://h.test \\") == ["curl", "https://h.test"])
+        #expect(try ShellWords.split("ab\\") == ["ab"])
+    }
+
+    @Test(.disabled("BUG: $'\\xZZ' drops the \\x instead of keeping \\xZZ as bash does"))
+    func anANSIHexEscapeWithoutDigitsIsKeptAsWritten() throws {
+        #expect(try ShellWords.split("$'\\xZZ'") == ["\\xZZ"])
+    }
+
+    @Test(.disabled("BUG: $'\\0' puts a NUL in the word instead of ending it there, as the shell and curl's argv do"))
+    func anANSIZeroEscapeEndsTheWord() throws {
+        #expect(try ShellWords.split("$'\\0'") == [""])
+        #expect(try ShellWords.split("$'a\\0b' c") == ["a", "c"])
+    }
+
     // MARK: Parse
 
     @Test func notACurlCommandAndMissingURL() {
@@ -165,6 +182,70 @@ import Testing
         #expect(item.body.raw == "{\"line\":\"a\nb\"}")
     }
 
+    @Test func jsonOptionSendsItsDataAsJSON() throws {
+        let item = try parse("curl --json '{\"a\": 1}' https://h.test")
+        #expect(item.method == .post)
+        #expect(item.body == RequestBody(mode: .raw, raw: "{\"a\": 1}", rawLanguage: .json))
+        #expect(try build(item, auth: item.auth).request.header("Content-Type") == "application/json")
+        // Taken as it is, even when it looks like a form.
+        let formLike = try parse("curl --json 'a=1' https://h.test")
+        #expect(formLike.body == RequestBody(mode: .raw, raw: "a=1", rawLanguage: .json))
+    }
+
+    @Test(.disabled("BUG: --json does not add Accept: application/json, which curl sends with it"))
+    func jsonOptionAcceptsJSON() throws {
+        let item = try parse("curl --json '{\"a\": 1}' https://h.test")
+        #expect(item.headers.map { "\($0.key): \($0.value)" } == ["Accept: application/json"])
+        #expect(try build(item, auth: item.auth).request.header("Accept") == "application/json")
+    }
+
+    @Test func optionsEndAtADoubleDash() throws {
+        let item = try parse("curl -H 'A: b' -- -dash.test/path -X")
+        #expect(item.url == "-dash.test/path")
+        #expect(item.method == .get)
+        #expect(item.headers.map(\.key) == ["A"])
+    }
+
+    @Test func curlExeIsCurl() throws {
+        #expect(try parse("curl.exe https://h.test/x").url == "https://h.test/x")
+        #expect(try parse("CURL.EXE -X POST https://h.test").method == .post)
+        #expect(try parse("/opt/bin/curl.exe https://h.test").url == "https://h.test")
+        #expect(throws: CurlParseError.notACurlCommand) { try parse("curly https://h.test") }
+    }
+
+    @Test func aCookieFileIsIgnored() throws {
+        let item = try parse("curl -b cookies.txt https://h.test")
+        #expect(item.url == "https://h.test")
+        #expect(item.headers.isEmpty)
+        #expect(try parse("curl --cookie 'sid=1' https://h.test").headers.map(\.key) == ["Cookie"])
+    }
+
+    @Test func anUnreadableTimeoutIsNone() throws {
+        let item = try parse("curl -m abc https://h.test")
+        #expect(item.settings.timeout == nil)
+        #expect(item.url == "https://h.test")
+        #expect(try parse("curl -m 2.5 https://h.test").settings.timeout == 2.5)
+    }
+
+    @Test func anExplicitGetWithData() throws {
+        let query = try parse("curl -X GET -G -d 'q=1' https://h.test")
+        #expect(query.method == .get && query.body.mode == .none)
+        #expect(query.queryParams.map { "\($0.key)=\($0.value)" } == ["q=1"])
+        // Without -G, the data is the body of the GET, and the export says -X GET to send it again.
+        let withBody = try parse("curl -X GET -d 'q=1' https://h.test")
+        #expect(withBody.method == .get && withBody.body.mode == .urlEncoded)
+        #expect(withBody.queryParams.isEmpty)
+        let again = try parse(export(withBody))
+        #expect(again.method == .get && again.body.urlEncoded.map(\.value) == ["1"])
+    }
+
+    @Test func aFileFieldNamedLikeACredentialIsAFileNotASecret() throws {
+        let item = try parse("curl https://h.test -F 'api_key=@/keys/client.pem' -F 'api_key=inline'")
+        #expect(item.body.formData.map(\.kind) == [.file, .text])
+        #expect(item.body.formData.map(\.value) == ["/keys/client.pem", "inline"])
+        #expect(item.body.formData.map(\.isSecret) == [false, true])
+    }
+
     // MARK: Export
 
     private func export(_ item: RequestItem, auth: AuthConfig = AuthConfig(kind: .none)) -> String {
@@ -269,7 +350,7 @@ import Testing
 
     @Test func parsedRequestBuildsTheSameWireRequest() throws {
         let item = try parse("curl 'https://h.test/p?q=a%20b&plus=1%2B1' -H 'Accept: text/csv' -d 'name=Jane+Doe&n=1%262'")
-        let built = try RequestBuilder.build(item: item, auth: item.auth, context: VariableContext(), settings: AppSettings())
+        let built = try build(item, auth: item.auth)
         #expect(built.request.url.absoluteString == "https://h.test/p?q=a%20b&plus=1%2B1")
         #expect(built.request.bodyText == "name=Jane+Doe&n=1%262")
         #expect(built.request.header("Content-Type") == "application/x-www-form-urlencoded")

@@ -54,6 +54,72 @@ import Testing
         }
     }
 
+    @Test func nonASCIISecretsInJSONUnicodeEscapes() {
+        let accented = Redactor(secrets: ["cl\u{E9}-secr\u{E8}te"])
+        #expect(accented.redact(#"{"k":"clé-secrète"}"#) == #"{"k":"\#(mask)"}"#)
+        #expect(accented.redact(#"{"k":"clé-secrète"}"#) == #"{"k":"\#(mask)"}"#)
+        // Beyond the Basic Multilingual Plane, JSON spells a character as a surrogate pair.
+        let bee = Redactor(secrets: ["bee\u{1F41D}token"])
+        #expect(bee.redact(#"{"k":"bee🐝token"}"#) == #"{"k":"\#(mask)"}"#)
+        #expect(bee.redact(#"{"k":"bee🐝token"}"#) == #"{"k":"\#(mask)"}"#)
+        #expect(bee.redact(#"{"k":"bee🐝token"}"#) == #"{"k":"\#(mask)"}"#)
+    }
+
+    // MARK: Thresholds
+
+    /// `Redactor.minimumLength` and `Redactor.minimumFragmentLength`, private to the redactor's file.
+    private static let minimumLength = 4
+    private static let minimumFragmentLength = 8
+
+    /// How many Base64 characters of a payload depend on the bytes of the secret alone, for a secret of
+    /// `count` bytes after `offset` other bytes: each character carries six bits.
+    private func stableCharacters(count: Int, after offset: Int) -> Int {
+        let first = 8 * offset
+        let end = 8 * (offset + count)
+        return (0...(end / 6)).filter { 6 * $0 >= first && 6 * $0 + 6 <= end }.count
+    }
+
+    @Test func aBase64FragmentIsMatchedFromTheMinimumLength() {
+        // One byte into a group of three: neither end of the secret lines up with a Base64 character.
+        let prefix = "user"
+        let atMinimum = "7-bytes"
+        let shorter = "6bytes"
+        #expect(stableCharacters(count: atMinimum.utf8.count, after: prefix.utf8.count) == Self.minimumFragmentLength)
+        #expect(stableCharacters(count: shorter.utf8.count, after: prefix.utf8.count) == Self.minimumFragmentLength - 1)
+
+        let header = "Basic " + Data("\(prefix)\(atMinimum):rest".utf8).base64EncodedString()
+        #expect(Redactor(secrets: [atMinimum]).redact(header).contains(mask))
+        let shorterRedactor = Redactor(secrets: [shorter])
+        #expect(!shorterRedactor.isEmpty)
+        let other = "Basic " + Data("\(prefix)\(shorter):rest".utf8).base64EncodedString()
+        #expect(shorterRedactor.redact(other) == other)
+        // On its own, the shorter secret is still found in Base64.
+        #expect(shorterRedactor.redact(Data(shorter.utf8).base64EncodedString()) == mask)
+    }
+
+    @Test func aBodySecretIsMaskedFromTheMinimumLength() {
+        let atMinimum = "w9x!"
+        let shorter = "w9x"
+        #expect(atMinimum.count == Self.minimumLength)
+        #expect(shorter.count == Self.minimumLength - 1)
+        let body = Data("token: w9x!.".utf8)
+        #expect(Redactor(secrets: [atMinimum]).redact(body: body) == Data("token: \(mask).".utf8))
+        let ignored = Redactor(secrets: [shorter])
+        #expect(ignored.isEmpty)
+        #expect(ignored.redact(body: body) == body)
+    }
+
+    @Test func aZeroByteInTheFirstKilobyteMakesABodyBinary() {
+        let redactor = Redactor(secrets: ["sk-live-12345"])
+        func body(zeroAt offset: Int) -> Data {
+            Data(repeating: UInt8(ascii: "x"), count: offset) + Data([0]) + Data(" sk-live-12345".utf8)
+        }
+        let binary = body(zeroAt: 1023)
+        #expect(redactor.redact(body: binary) == binary)
+        let text = body(zeroAt: 1024)
+        #expect(redactor.redact(body: text) == text.prefix(1025) + Data(" \(mask)".utf8))
+    }
+
     @Test func overlapsAreMergedLongestWins() {
         let redactor = Redactor(secrets: ["abcd1234", "abcd1234efgh", "efgh-tail"])
         #expect(redactor.redact("x abcd1234efgh y") == "x \(mask) y")
