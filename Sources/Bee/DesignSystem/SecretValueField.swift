@@ -151,7 +151,7 @@ struct SecretValueField: View {
         let value = text
         Task {
             guard await model.authorizeReveal() else { return }
-            model.copy(value, isSecret: true)
+            model.copy(value, isSecret: true, saying: "Copied the secret. It leaves the clipboard in a minute.")
         }
     }
 }

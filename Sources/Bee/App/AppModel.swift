@@ -334,7 +334,7 @@ final class AppModel {
         // After an update, one line says so and where the changes are listed.
         if let version = WhatsNew.installedVersion, settings.lastRunVersion != version {
             if settings.lastRunVersion != nil {
-                inform("Bee was updated to \(version). Help › What’s New in Bee lists what changed.")
+                inform("Bee was updated to \(version). Help › \(WhatsNew.windowTitle) lists what changed.")
             }
             settings.lastRunVersion = version
         }
@@ -576,8 +576,8 @@ final class AppModel {
             if let collectionID = session.collectionID,
                let index = workspace.collections.firstIndex(where: { $0.id == collectionID }) {
                 workspace.collections[index].update(session.item)
-                // The forks of this request follow it for the parts they have not changed. With secrets
-                // locked, what a fork changed cannot be told: nothing follows until they are read.
+                // The forks of this request follow it for the parts they have not changed. With the data
+                // locked, what a fork changed cannot be told: nothing follows until it is unlocked.
                 if !isLocked { followers = workspace.forksFollow(session.item) }
             } else if let index = workspace.scratchRequests.firstIndex(where: { $0.id == session.id }) {
                 workspace.scratchRequests[index] = session.item
@@ -752,10 +752,10 @@ final class AppModel {
     /// Forks a request of a collection and selects the fork.
     @discardableResult
     func forkRequest(_ requestID: UUID) -> UUID? {
-        // A fork copies the secrets of its original: with secrets locked it would copy blanks, and a
+        // A fork copies the secrets of its original: with the data locked it would copy blanks, and a
         // merge would later put those blanks in the original.
         guard !isVaultLocked else {
-            fail("Secrets are locked, and a fork copies them. Unlock them first, then fork.")
+            fail("Your data is locked, and a fork copies the secrets of its original. Unlock it, then fork.")
             return nil
         }
         var created: RequestFork?
@@ -1353,10 +1353,11 @@ final class AppModel {
         isRevealGateChangeAuthorized = false
     }
 
-    /// Copies text to the clipboard. A secret stays on this Mac (no Universal Clipboard), is marked
-    /// concealed in the same write (clipboard managers skip it), and is removed after a minute or
-    /// when Bee quits, if it is still there.
-    func copy(_ text: String, isSecret: Bool = false) {
+    /// Copies text to the clipboard and says so with `notice`, which never holds a secret. A secret stays on
+    /// this Mac (no Universal Clipboard), is marked concealed in the same write (clipboard managers skip it),
+    /// and is removed after a minute or when Bee quits, if it is still there.
+    func copy(_ text: String, isSecret: Bool = false, saying notice: String) {
+        inform(notice)
         let pasteboard = NSPasteboard.general
         clipboardClearTask?.cancel()
         copiedSecretChangeCount = nil

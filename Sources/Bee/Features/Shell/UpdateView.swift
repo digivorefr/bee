@@ -70,13 +70,13 @@ struct UpdateView: View {
             Caption("Bee restarts once the update is in place. macOS may then ask once to let the new version read its key in your Keychain.")
         }
         DialogActions {
-            Button("Not Now") { dismiss() }
+            Button("Not now") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             if blocker == nil {
-                Button("Install and Restart") { updates.startInstall() }
+                Button("Install and restart") { updates.startInstall() }
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button("Open Release Page") { openURL(release.pageURL) }
+                Button("Open release page") { openURL(release.pageURL) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -98,9 +98,9 @@ struct UpdateView: View {
             Button("Close") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             if let page = release?.pageURL ?? UpdateSource.downloadPage {
-                Button("Open Release Page") { openURL(page) }
+                Button("Open release page") { openURL(page) }
             }
-            Button("Try Again") {
+            Button("Try again") {
                 if release == nil {
                     Task { await updates.check() }
                 } else {

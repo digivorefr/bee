@@ -154,14 +154,16 @@ struct RequestLineView: View {
 
     private var moreMenu: some View {
         QuietMenu {
-            Button("Copy as cURL") { model.copy(model.curlCommand(for: session)) }
+            Button("Copy as cURL") {
+                model.copy(model.curlCommand(for: session), saying: "Copied the request as a cURL command, without its secrets.")
+            }
             Button("Duplicate") { model.duplicateRequest(session.id) }
             if let fork = model.fork(id: session.id) {
                 Divider()
-                Button("Merge into Original…") { ShellActions.reviewMerge(of: fork, model: model) }
-                Button("Keep as New Request") { model.keepForkAsRequest(fork.id) }
-                Button("Show Original") { model.selection = .request(fork.originID) }
-                Button("Discard Fork") { ShellActions.discardFork(fork, model: model) }
+                Button("Merge into original…") { ShellActions.reviewMerge(of: fork, model: model) }
+                Button("Keep as new request") { model.keepForkAsRequest(fork.id) }
+                Button("Show original") { model.selection = .request(fork.originID) }
+                Button("Discard fork") { ShellActions.discardFork(fork, model: model) }
             } else if session.collectionID != nil {
                 Button("Fork") { model.forkRequest(session.id) }
             }

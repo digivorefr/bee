@@ -54,7 +54,7 @@ struct ForkBanner: View {
                 .buttonStyle(OutlineButtonStyle())
                 .disabled(differing.isEmpty || model.isVaultLocked)
                 .help(
-                    model.isVaultLocked ? "Unlock your secrets to merge"
+                    model.isVaultLocked ? "Unlock your data to merge"
                         : differing.isEmpty ? "Nothing to merge yet" : "Put these changes in the original"
                 )
             Button("Discard") { ShellActions.discardFork(fork, model: model) }

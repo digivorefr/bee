@@ -4,7 +4,7 @@ import SwiftUI
 /// What the application knows about its own version and its list of changes.
 enum WhatsNew {
     static let windowID = "whats-new"
-    static let windowTitle = "What’s New in Bee"
+    static let windowTitle = "What’s new in Bee"
     static let projectPage = URL(string: "https://github.com/\(UpdateSource.repository)")
 
     /// The version written in the bundle by the build script; `nil` when Bee runs outside a bundle.

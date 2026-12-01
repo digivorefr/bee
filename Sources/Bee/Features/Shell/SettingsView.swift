@@ -60,7 +60,7 @@ struct SettingsView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([model.collectionsFolderURL])
                     }
                 }
-                Caption("Each collection has a file there, in Postman's format, kept up to date: send it as it is, or drop a file in to see its collection. Secrets and the values of variables are never written in it. A new folder is used the next time Bee opens.")
+                Caption("Each collection has a file there, in Postman’s format, kept up to date: send it as it is, or drop a file in to see its collection. Secrets and the values of variables are never written in it. A new folder is used the next time Bee opens.")
             }
 
             AgentSettingsSection()
@@ -126,7 +126,7 @@ struct SettingsView: View {
         case .unlocked:
             return "Unlocked. Your collections, environments, history, settings and secrets are encrypted on this Mac with a key kept in your Keychain."
         case .locked(let reason):
-            return "Locked. \(reason)"
+            return "Your data is locked. \(reason)"
         }
     }
 

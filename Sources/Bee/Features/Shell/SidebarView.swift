@@ -22,6 +22,12 @@ struct SidebarView: View {
                 .collapsible(false)
             }
             Section {
+                if model.workspace.collections.isEmpty {
+                    Text("No collection yet")
+                        .font(Theme.text())
+                        .foregroundStyle(Theme.inkSecondary)
+                        .selectionDisabled()
+                }
                 ForEach(treeRows) { row in
                     treeRow(row)
                 }
@@ -225,11 +231,11 @@ struct SidebarView: View {
         )
         .tag(selection)
         .contextMenu {
-            Button("Merge into Original…") { ShellActions.reviewMerge(of: fork, model: model) }
-            Button("Keep as New Request") { model.keepForkAsRequest(fork.id) }
+            Button("Merge into original…") { ShellActions.reviewMerge(of: fork, model: model) }
+            Button("Keep as new request") { model.keepForkAsRequest(fork.id) }
             Button("Rename") { beginRename(selection, name: fork.name) }
             Divider()
-            Button("Discard", role: .destructive) { ShellActions.discardFork(fork, model: model) }
+            Button("Discard fork", role: .destructive) { ShellActions.discardFork(fork, model: model) }
         }
     }
 
@@ -291,7 +297,7 @@ struct SidebarView: View {
             Divider()
             Button("Rename") { beginRename(selection, name: collection.name) }
             Button("Export…") { ShellActions.exportCollection(collection.id, model: model) }
-            Menu("Sort Requests") { OrderPicker(order: requestOrder(of: collection.id)) }
+            Menu("Sort requests") { OrderPicker(order: requestOrder(of: collection.id)) }
         }
     }
 
@@ -357,7 +363,7 @@ struct SidebarView: View {
         Binding(get: { model.requestOrder(of: collectionID) }, set: { model.setRequestOrder($0, of: collectionID) })
     }
 
-    /// Move Up and Move Down, among what holds a request or a folder.
+    /// Move up and Move down, among what holds a request or a folder.
     @ViewBuilder
     private func moveItems(_ nodeID: UUID) -> some View {
         let position = model.position(of: nodeID)
@@ -367,12 +373,12 @@ struct SidebarView: View {
         }
     }
 
-    /// Move Up and Move Down: `move` takes the row one place up (`-1`) or down (`1`) its list as shown.
+    /// Move up and Move down: `move` takes the row one place up (`-1`) or down (`1`) its list as shown.
     @ViewBuilder
     private func moveButtons(isFirst: Bool, isLast: Bool, move: @escaping (Int) -> Void) -> some View {
-        Button("Move Up") { move(-1) }
+        Button("Move up") { move(-1) }
             .disabled(isFirst)
-        Button("Move Down") { move(1) }
+        Button("Move down") { move(1) }
             .disabled(isLast)
     }
 

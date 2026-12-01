@@ -57,19 +57,19 @@ struct BeeCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Group {
-                Button("New Request") { model.newRequest() }
+                Button("New request") { model.newRequest() }
                     .keyboardShortcut("n")
-                Button("New Collection") { model.newCollection() }
+                Button("New collection") { model.newCollection() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("New Folder") { ShellActions.newFolder(model) }
+                Button("New folder") { ShellActions.newFolder(model) }
                     .keyboardShortcut("n", modifiers: [.command, .option])
                     .disabled(focus?.canAddFolder == false)
-                Button("New Environment") { model.newEnvironment() }
+                Button("New environment") { model.newEnvironment() }
                 Divider()
                 Button("Import…") { ShellActions.importFromPanel(model) }
                     .keyboardShortcut("o")
-                Button("Import cURL from Clipboard") { ShellActions.importCurlFromClipboard(model) }
-                Button("Export Collection…") { ShellActions.exportSelectedCollection(model) }
+                Button("Import cURL from clipboard") { ShellActions.importCurlFromClipboard(model) }
+                Button("Export collection…") { ShellActions.exportSelectedCollection(model) }
                     .disabled(focus?.hasCollection == false)
             }
             .disabled(isLocked)
@@ -87,7 +87,7 @@ struct BeeCommands: Commands {
                 Button("Fork") { forkSelectedRequest() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .disabled(focus?.canFork == false)
-                Button("Merge Fork into Original…") {
+                Button("Merge into original…") {
                     if let fork = model.selectedFork { ShellActions.reviewMerge(of: fork, model: model) }
                 }
                 .disabled(focus?.isFork != true)
@@ -96,14 +96,14 @@ struct BeeCommands: Commands {
         }
 
         CommandGroup(after: .appInfo) {
-            Button("Check for Updates…") {
+            Button("Check for updates…") {
                 openWindow(id: UpdateModel.windowID)
                 Task { await model.updates.check() }
             }
         }
 
         CommandGroup(replacing: .help) {
-            Button("What’s New in Bee") { openWindow(id: WhatsNew.windowID) }
+            Button(WhatsNew.windowTitle) { openWindow(id: WhatsNew.windowID) }
             if let page = WhatsNew.projectPage {
                 Button("Bee on GitHub") { openURL(page) }
             }
@@ -112,14 +112,14 @@ struct BeeCommands: Commands {
         CommandGroup(before: .sidebar) {
             if let focus {
                 Picker("Response", selection: responseLayout(shown: focus.responseLayout)) {
-                    Text("Response Beside").tag(ResponseLayout.beside)
-                    Text("Response Below").tag(ResponseLayout.below)
+                    Text("Response beside").tag(ResponseLayout.beside)
+                    Text("Response below").tag(ResponseLayout.below)
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
             } else {
-                Button("Response Beside") { model.settings.responseLayout = .beside }
-                Button("Response Below") { model.settings.responseLayout = .below }
+                Button("Response beside") { model.settings.responseLayout = .beside }
+                Button("Response below") { model.settings.responseLayout = .below }
             }
         }
     }

@@ -164,7 +164,7 @@ struct ResponseBodySection: View {
         HStack(spacing: Theme.Space.m) {
             if case .text(let text, let language) = content {
                 if language == .json {
-                    Menu {
+                    QuietMenu(isHoverable: true) {
                         Picker("Body view", selection: $mode) {
                             ForEach(ResponseBodyMode.allCases) { mode in
                                 Text(mode.title).tag(mode)
@@ -175,9 +175,7 @@ struct ResponseBodySection: View {
                     } label: {
                         Text(mode.title)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.borderless)
-                    .fixedSize()
+                    .help("Show the body indented or as received")
                     .accessibilityLabel("Body view")
                     .accessibilityValue(mode.title)
                 }
@@ -197,8 +195,7 @@ struct ResponseBodySection: View {
                 .accessibilityValue(wraps ? "On" : "Off")
                 .accessibilityAddTraits(.isToggle)
                 Button("Copy") {
-                    model.copy(displayed(text, language))
-                    model.inform("Copied the body.")
+                    model.copy(displayed(text, language), saying: "Copied the body.")
                 }
                 .buttonStyle(QuietButtonStyle())
             }

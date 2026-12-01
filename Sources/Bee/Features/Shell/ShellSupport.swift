@@ -508,7 +508,7 @@ enum ShellActions {
 
     /// Discards a fork at once when it changed nothing; asks first otherwise.
     static func discardFork(_ fork: RequestFork, model: AppModel) {
-        // With secrets locked, a fork that only changed a secret looks unchanged: ask anyway.
+        // With the data locked, a fork that only changed a secret looks unchanged: ask anyway.
         if fork.changedParts.isEmpty, !model.isVaultLocked {
             model.discardFork(fork.id)
         } else {

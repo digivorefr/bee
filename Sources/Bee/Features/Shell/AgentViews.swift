@@ -47,7 +47,7 @@ struct AgentQuestionSheet: View {
                 Button("Deny") { model.agents.resolve(question.id, .deny) }
                     .keyboardShortcut(.cancelAction)
                 if question.offersUntilQuit {
-                    Button("Allow Until Bee Quits") { model.agents.resolve(question.id, .untilQuit) }
+                    Button("Allow until Bee quits") { model.agents.resolve(question.id, .untilQuit) }
                 }
                 // No key answers yes: a sheet that comes up while the person types is not allowed by a Return.
                 Button("Allow") { model.agents.resolve(question.id, .once) }
@@ -87,8 +87,11 @@ struct AgentSettingsSection: View {
                     }
                 }
                 PathValueRow("Relay", path: AgentModel.relayPath, lineLimit: 3) {
-                    Button("Copy Command for Claude Code") {
-                        model.copy("claude mcp add bee -- \"\(AgentModel.relayPath)\"")
+                    Button("Copy command for Claude Code") {
+                        model.copy(
+                            "claude mcp add bee -- \"\(AgentModel.relayPath)\"",
+                            saying: "Copied the command that adds Bee to Claude Code. Run it in a terminal."
+                        )
                     }
                 }
                 if !model.settings.agentPrograms.isEmpty {
@@ -99,6 +102,7 @@ struct AgentSettingsSection: View {
                                     Text(AgentProgram.shortName(of: program))
                                         .help(program)
                                     Button("Remove") { model.settings.agentPrograms.removeAll { $0 == program } }
+                                        .accessibilityLabel("Remove \(AgentProgram.shortName(of: program))")
                                 }
                             }
                         }

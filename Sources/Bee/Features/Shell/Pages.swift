@@ -271,7 +271,7 @@ extension ScriptedNodePage where Node == Collection {
         let node = Binding(get: { model.collection(id: id) ?? collection }, set: { model.updateCollection($0) })
         self.init(
             node: node, variables: node.variables, nameLabel: "Collection name", allowsInherit: false,
-            scriptsCaption: "These scripts run for every request in this collection, before the request's own scripts.",
+            scriptsCaption: "These scripts run for every request in this collection, before the request’s own scripts.",
             context: model.variableContext(collectionID: id)
         )
     }
@@ -283,7 +283,7 @@ extension ScriptedNodePage where Node == Folder {
         self.init(
             node: Binding(get: { model.folder(id: id) ?? folder }, set: { model.updateFolder($0) }),
             variables: nil, nameLabel: "Folder name", allowsInherit: true,
-            scriptsCaption: "These scripts run for every request in this folder, after the collection's and before the request's own.",
+            scriptsCaption: "These scripts run for every request in this folder, after the collection’s and before the request’s own.",
             context: model.variableContext(collectionID: model.workspace.collection(containing: id)?.id)
         )
     }

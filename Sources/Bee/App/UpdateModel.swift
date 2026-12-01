@@ -53,7 +53,7 @@ enum UpdateSource {
 @Observable
 final class UpdateModel {
     static let windowID = "update"
-    static let windowTitle = "Software Update"
+    static let windowTitle = "Software update"
 
     enum Step: Equatable {
         case downloading, verifying, replacing
