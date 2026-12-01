@@ -175,7 +175,7 @@ import Testing
             KeyValue(key: "", value: "orphan"), KeyValue(key: " X-Two ", value: " {{v}} "),
         ]
         let output = try build(item, vars: ["v": "2"])
-        #expect(headers(output) == ["X-One: 1", "X-Two: 2", "User-Agent: Bee/1.0", "Accept: */*"])
+        #expect(headers(output) == ["X-One: 1", "X-Two: 2", "User-Agent: \(RequestBuilder.userAgent)", "Accept: */*"])
     }
 
     @Test func explicitHeadersBeatAutomaticAndDerivedOnes() throws {
@@ -233,7 +233,7 @@ import Testing
             AuthConfig(kind: .apiKey, apiKeyName: "X-Key"), AuthConfig(kind: .apiKey, apiKeyValue: SecretField(value: "v")),
         ] {
             let output = try build(RequestItem(url: "http://h"), auth: auth, vars: ["unset": ""])
-            #expect(headers(output) == ["User-Agent: Bee/1.0", "Accept: */*"])
+            #expect(headers(output) == ["User-Agent: \(RequestBuilder.userAgent)", "Accept: */*"])
         }
     }
 

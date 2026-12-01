@@ -113,7 +113,7 @@ public enum TemplateEngine {
         var expansions = 0
 
         mutating func report(_ name: String) {
-            if !unresolved.contains(name) { unresolved.append(name) }
+            unresolved.appendOnce([name])
         }
     }
 
@@ -175,5 +175,24 @@ public enum TemplateEngine {
         default:
             nil
         }
+    }
+}
+
+public extension TemplateEngine {
+    /// True when the text holds at least one placeholder and nothing else but whitespace: a reference to
+    /// variables, not a value of its own.
+    static func isPlaceholderOnly(_ text: String) -> Bool {
+        let tokens = tokens(in: text)
+        guard tokens.contains(where: { $0.kind != .text }) else { return false }
+        return tokens.allSatisfy { token in
+            token.kind != .text || text[token.range].allSatisfy(\.isWhitespace)
+        }
+    }
+}
+
+extension Array where Element: Equatable {
+    /// Appends each element the array does not hold yet, in order.
+    mutating func appendOnce(_ elements: some Sequence<Element>) {
+        for element in elements where !contains(element) { append(element) }
     }
 }

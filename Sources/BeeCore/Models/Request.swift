@@ -229,11 +229,11 @@ public struct RequestItem: Identifiable, Hashable, Sendable, Codable, SecretCont
         var copy = self
         copy.id = UUID()
         if let newName { copy.name = newName }
-        copy.pathVariables = copy.pathVariables.map { var row = $0; row.id = UUID(); return row }
-        copy.queryParams = copy.queryParams.map { var row = $0; row.id = UUID(); return row }
-        copy.headers = copy.headers.map { var row = $0; row.id = UUID(); return row }
-        copy.body.urlEncoded = copy.body.urlEncoded.map { var row = $0; row.id = UUID(); return row }
-        copy.body.formData = copy.body.formData.map { var row = $0; row.id = UUID(); return row }
+        copy.pathVariables = copy.pathVariables.map { $0.withFreshID() }
+        copy.queryParams = copy.queryParams.map { $0.withFreshID() }
+        copy.headers = copy.headers.map { $0.withFreshID() }
+        copy.body.urlEncoded = copy.body.urlEncoded.map { $0.withFreshID() }
+        copy.body.formData = copy.body.formData.map { $0.withFreshID() }
         copy.auth = copy.auth.duplicated()
         return copy
     }

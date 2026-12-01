@@ -141,7 +141,7 @@ final class ScriptRuntime {
     private func step(url: String) -> Step {
         guard let entryPoints else { return .failed(ScriptFailure(source: state.sourceLabel, message: "Script runtime missing")) }
         if state.isCancelled {
-            return .failed(ScriptFailure(source: state.sourceLabel, message: "Script cancelled"))
+            return .failed(.cancelled(source: state.sourceLabel))
         }
 
         let now = Self.now()
@@ -157,7 +157,7 @@ final class ScriptRuntime {
             requestTasks[completion.id] = nil
             let arguments: [Any]
             switch completion.result {
-            case .success(let response): arguments = [completion.id, true, Self.payload(for: response)]
+            case .success(let response): arguments = [completion.id, true, Self.payload(for: ScriptResponse(response))]
             case .failure(let error): arguments = [completion.id, false, error.localizedDescription]
             }
             enter { _ = entryPoints.completeRequest.call(withArguments: arguments) }
@@ -185,7 +185,7 @@ final class ScriptRuntime {
     private func enter(_ body: () -> Void) {
         if usesExecutionTimeLimit {
             let now = Self.now()
-            let remaining = Double(deadline > now ? deadline - now : 0) / 1_000_000_000
+            let remaining = Double(deadline > now ? deadline - now : 0) / Double(NSEC_PER_SEC)
             ExecutionTimeLimit.arm(context, seconds: remaining, flag: timeoutFlag)
         }
         body()

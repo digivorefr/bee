@@ -85,8 +85,7 @@ public enum UpdateInstaller {
         for child in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
             candidates.append(child.appendingPathComponent(applicationName))
         }
-        var isFolder: ObjCBool = false
-        guard let app = candidates.first(where: { files.fileExists(atPath: $0.path, isDirectory: &isFolder) && isFolder.boolValue }) else {
+        guard let app = candidates.first(where: { files.isDirectory(atPath: $0.path) }) else {
             throw .wrongApplication("\(applicationName) is not in the archive.")
         }
         return app

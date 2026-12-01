@@ -33,6 +33,30 @@ public extension SecretContaining {
     }
 }
 
+/// A row whose value may be a secret: a parameter, a header, a form field, a variable. A secret value is held
+/// in memory only; the vault keeps it under the row's identifier.
+public protocol SecretRow: SecretContaining {
+    var id: UUID { get set }
+    var value: String { get set }
+    var isSecret: Bool { get }
+}
+
+public extension SecretRow {
+    mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
+        if isSecret { body(id, &value) }
+    }
+
+    /// What a file may hold of the value: nothing when it is a secret.
+    var storedValue: String { isSecret ? "" : value }
+
+    /// A copy under a new identifier, so it never shares a vault slot with this row.
+    func withFreshID() -> Self {
+        var copy = self
+        copy.id = UUID()
+        return copy
+    }
+}
+
 extension Array: SecretContaining where Element: SecretContaining {
     public mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
         for index in indices { self[index].forEachSecret(body) }
@@ -84,7 +108,7 @@ public enum HTTPMethod: String, Codable, CaseIterable, Sendable, Identifiable {
 
 // MARK: - Key/value rows (query parameters, headers, url-encoded fields)
 
-public struct KeyValue: Identifiable, Hashable, Sendable, Codable, SecretContaining {
+public struct KeyValue: Identifiable, Hashable, Sendable, Codable, SecretRow {
     public var id: UUID
     public var key: String
     /// When `isSecret` is true this is held in memory only and persisted in the vault under `id`.
@@ -116,19 +140,16 @@ public struct KeyValue: Identifiable, Hashable, Sendable, Codable, SecretContain
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(key, forKey: .key)
-        try container.encode(isSecret ? "" : value, forKey: .value)
+        try container.encode(storedValue, forKey: .value)
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(isSecret, forKey: .isSecret)
     }
 
-    public mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
-        if isSecret { body(id, &value) }
-    }
 }
 
 // MARK: - Multipart form fields
 
-public struct FormField: Identifiable, Hashable, Sendable, Codable, SecretContaining {
+public struct FormField: Identifiable, Hashable, Sendable, Codable, SecretRow {
     public enum Kind: String, Codable, Sendable, CaseIterable { case text, file }
 
     public var id: UUID
@@ -173,20 +194,17 @@ public struct FormField: Identifiable, Hashable, Sendable, Codable, SecretContai
         try container.encode(id, forKey: .id)
         try container.encode(key, forKey: .key)
         try container.encode(kind, forKey: .kind)
-        try container.encode(isSecret ? "" : value, forKey: .value)
+        try container.encode(storedValue, forKey: .value)
         try container.encode(contentType, forKey: .contentType)
         try container.encode(isEnabled, forKey: .isEnabled)
         try container.encode(isSecret, forKey: .isSecret)
     }
 
-    public mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
-        if isSecret { body(id, &value) }
-    }
 }
 
 // MARK: - Variables
 
-public struct Variable: Identifiable, Hashable, Sendable, Codable, SecretContaining {
+public struct Variable: Identifiable, Hashable, Sendable, Codable, SecretRow {
     public var id: UUID
     public var name: String
     /// When `isSecret` is true this is held in memory only and persisted in the vault under `id`.
@@ -218,14 +236,11 @@ public struct Variable: Identifiable, Hashable, Sendable, Codable, SecretContain
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
-        try container.encode(isSecret ? "" : value, forKey: .value)
+        try container.encode(storedValue, forKey: .value)
         try container.encode(isSecret, forKey: .isSecret)
         try container.encode(isEnabled, forKey: .isEnabled)
     }
 
-    public mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
-        if isSecret { body(id, &value) }
-    }
 }
 
 // MARK: - Credential heuristics

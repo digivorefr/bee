@@ -22,9 +22,8 @@ enum SecureFile {
 
     /// Creates the directory and its missing parents, readable by the owner only. An existing directory is left as is.
     static func createDirectory(at url: URL) throws(FileFailure) {
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
-            guard isDirectory.boolValue else { throw FileFailure("\(url.path) is not a directory") }
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard FileManager.default.isDirectory(atPath: url.path) else { throw FileFailure("\(url.path) is not a directory") }
             return
         }
         do {

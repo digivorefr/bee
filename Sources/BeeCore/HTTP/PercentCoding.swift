@@ -8,15 +8,15 @@ enum PercentCoding {
         (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
     }
 
-    private static func isHexDigit(_ byte: UInt8) -> Bool {
-        (0x30...0x39).contains(byte) || (0x41...0x46).contains(byte) || (0x61...0x66).contains(byte)
-    }
+    private static func isHexDigit(_ byte: UInt8) -> Bool { hexValue(byte) != nil }
 
-    private static func hexValue(_ byte: UInt8) -> UInt8 {
+    /// The value of a hexadecimal digit, in either case, or `nil` for another byte.
+    static func hexValue(_ byte: UInt8) -> UInt8? {
         switch byte {
         case 0x30...0x39: byte - 0x30
         case 0x41...0x46: byte - 0x41 + 10
-        default: byte - 0x61 + 10
+        case 0x61...0x66: byte - 0x61 + 10
+        default: nil
         }
     }
 
@@ -78,7 +78,7 @@ enum PercentCoding {
             if byte == 0x2B {
                 output.append(0x20)
             } else if byte == 0x25, index + 2 < bytes.count, isHexDigit(bytes[index + 1]), isHexDigit(bytes[index + 2]) {
-                output.append(hexValue(bytes[index + 1]) << 4 | hexValue(bytes[index + 2]))
+                output.append((hexValue(bytes[index + 1]) ?? 0) << 4 | (hexValue(bytes[index + 2]) ?? 0))
                 index += 2
             } else {
                 output.append(byte)

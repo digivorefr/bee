@@ -160,7 +160,7 @@ public enum PathVariables {
         var unresolved: [String] = []
         var usedSecret = false
         func take(_ result: RenderResult) {
-            for name in result.unresolved where !unresolved.contains(name) { unresolved.append(name) }
+            unresolved.appendOnce(result.unresolved)
             if result.usedSecret { usedSecret = true }
         }
 

@@ -113,7 +113,7 @@ public struct Redactor: Sendable {
     /// charset, a stray byte) is text all the same: it is read byte for byte, and masked with a mask that
     /// any charset can spell. A body with a zero byte near its start is taken for binary and left as it is.
     public func redact(body: Data) -> Data {
-        guard !needles.isEmpty, !body.prefix(1024).contains(0) else { return body }
+        guard !needles.isEmpty, !body.looksBinary else { return body }
         let mask = String(data: body, encoding: .utf8) != nil ? Self.maskBytes : Array(Self.plainMask.utf8)
         let masked = body.withUnsafeBytes { masked($0.bindMemory(to: UInt8.self), with: mask) }
         return masked.map { Data($0) } ?? body
@@ -226,7 +226,7 @@ public struct Redactor: Sendable {
             let isHex = index + 2 < text.count && (text[index + 2] | 0x20) == UInt8(ascii: "x")
             let start = index + (isHex ? 3 : 2)
             var end = start
-            while end < text.count, end - start < 7, (isHex ? hexValue(text[end]) : decimalValue(text[end])) != nil { end += 1 }
+            while end < text.count, end - start < 7, (isHex ? PercentCoding.hexValue(text[end]) : decimalValue(text[end])) != nil { end += 1 }
             guard end > start, end < text.count, text[end] == UInt8(ascii: ";"),
                   let value = number(in: text, from: start, digits: (end - start)...(end - start), radix: isHex ? 16 : 10),
                   value < 0x80 else { return nil }
@@ -249,7 +249,7 @@ public struct Redactor: Sendable {
         var count = 0
         while count < digits.upperBound, start + count < text.count {
             let byte = text[start + count]
-            guard let digit = radix == 16 ? hexValue(byte) : decimalValue(byte) else { break }
+            guard let digit = radix == 16 ? PercentCoding.hexValue(byte) : decimalValue(byte) else { break }
             value = value * radix + UInt32(digit)
             count += 1
         }
@@ -262,37 +262,18 @@ public struct Redactor: Sendable {
 
     /// The byte written as `%XX` at `index`, or `nil` when the text holds no valid escape there.
     private static func decodedByte(in text: UnsafeBufferPointer<UInt8>, at index: Int) -> UInt8? {
-        guard index + 2 < text.count, let high = hexValue(text[index + 1]), let low = hexValue(text[index + 2]) else {
+        guard index + 2 < text.count, let high = PercentCoding.hexValue(text[index + 1]), let low = PercentCoding.hexValue(text[index + 2]) else {
             return nil
         }
         return high << 4 | low
     }
 
-    private static func hexValue(_ byte: UInt8) -> UInt8? {
-        switch byte {
-        case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
-        case UInt8(ascii: "a")...UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
-        case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
-        default: nil
-        }
-    }
 
     // MARK: Needles
 
     /// False for values too short to be told apart from ordinary text and for pure templates.
     private static func isRedactable(_ secret: String) -> Bool {
-        guard secret.count >= minimumLength else { return false }
-        var rest = secret[...]
-        while let character = rest.first {
-            if character.isWhitespace {
-                rest = rest.dropFirst()
-            } else if rest.hasPrefix("{{"), let close = rest.range(of: "}}") {
-                rest = rest[close.upperBound...]
-            } else {
-                return true
-            }
-        }
-        return false
+        secret.count >= minimumLength && secret.contains { !$0.isWhitespace } && !TemplateEngine.isPlaceholderOnly(secret)
     }
 
     /// The byte forms under which a secret travels, percent-encoding aside (the matcher handles it).

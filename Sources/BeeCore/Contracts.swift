@@ -38,9 +38,26 @@ public protocol HTTPTransport: Sendable {
 
 // MARK: - Scripts
 
+/// When a script runs: before the request is sent, or once its response arrived.
 public enum ScriptPhase: String, Sendable {
     case preRequest
     case postResponse
+
+    /// The event a Postman script of this phase listens to: `prerequest` or `test`.
+    public var eventName: String {
+        switch self {
+        case .preRequest: "prerequest"
+        case .postResponse: "test"
+        }
+    }
+
+    public init?(eventName: String) {
+        switch eventName {
+        case "prerequest": self = .preRequest
+        case "test": self = .postResponse
+        default: return nil
+        }
+    }
 }
 
 public struct ScriptSource: Hashable, Sendable {
@@ -84,6 +101,15 @@ public struct ScriptResponse: Hashable, Sendable {
         self.headers = headers
         self.body = body
         self.responseTime = responseTime
+    }
+
+    /// The response as scripts read it. A status without its reason phrase (HTTP/2 has none) gets the standard one.
+    public init(_ response: HTTPResponse) {
+        self.init(
+            code: response.statusCode,
+            status: response.statusText.isEmpty ? HTTPStatusText.phrase(for: response.statusCode) : response.statusText,
+            headers: response.headers, body: response.body, responseTime: response.duration * 1000
+        )
     }
 }
 
@@ -185,3 +211,22 @@ public struct ScriptOutput: Sendable {
 public protocol ScriptRunning: Sendable {
     func run(_ input: ScriptInput) async -> ScriptOutput
 }
+
+/// What holds a script for each phase: a collection, a folder or a request.
+public protocol ScriptCarrying {
+    var preRequestScript: String { get set }
+    var postResponseScript: String { get set }
+}
+
+public extension ScriptCarrying {
+    func script(for phase: ScriptPhase) -> String {
+        switch phase {
+        case .preRequest: preRequestScript
+        case .postResponse: postResponseScript
+        }
+    }
+}
+
+extension Collection: ScriptCarrying {}
+extension Folder: ScriptCarrying {}
+extension RequestItem: ScriptCarrying {}

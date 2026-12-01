@@ -71,14 +71,7 @@ public enum CollectionFile {
         info["_postman_id"] = .string(id.uuidString)
         root["info"] = .object(info)
 
-        var here: Set<UUID> = []
-        func collect(_ nodes: [CollectionNode]) {
-            for node in nodes {
-                here.insert(node.id)
-                collect(node.children ?? [])
-            }
-        }
-        collect(local?.items ?? [])
+        let here = local?.items.allIDs ?? []
         /// The identifier an entry really gives: none when it is another tool's.
         func given(_ entry: JSONValue) -> UUID? {
             PostmanReader.identifier(entry["id"]).flatMap { !adoptsUnknown || here.contains($0) ? $0 : nil }
@@ -423,7 +416,7 @@ public enum CollectionFile {
                 "script": .object(["type": .string("text/javascript"), "exec": .array(lines)]),
             ])
         }
-        return [event("prerequest", pre), event("test", post)].compactMap { $0 }
+        return [event(ScriptPhase.preRequest.eventName, pre), event(ScriptPhase.postResponse.eventName, post)].compactMap { $0 }
     }
 
     /// The names of the variables. A value is never written; one that was already in the file stays there.
@@ -561,20 +554,13 @@ public enum CollectionFile {
         /// other side deleted, or added there. It goes to the top of the collection rather than be lost.
         func leftOut(of merged: [CollectionNode]) -> [CollectionNode] {
             guard hasBase else { return [] }
-            var kept: Set<UUID> = []
-            func collect(_ nodes: [CollectionNode]) {
-                for node in nodes {
-                    kept.insert(node.id)
-                    collect(node.children ?? [])
-                }
-            }
-            collect(merged)
+            var kept = merged.allIDs
             var rescued: [CollectionNode] = []
             for id in order where !kept.contains(id) {
                 let wasThere = base[id] != nil
                 guard !wasDeleted(id), let node = node(id) else { continue }
                 rescued.append(node)
-                collect([node])
+                kept.formUnion([node].allIDs)
             }
             return rescued
         }

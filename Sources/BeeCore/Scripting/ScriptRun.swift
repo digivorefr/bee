@@ -27,7 +27,7 @@ final class ScriptRun: Sendable {
         self.sources = sources
         self.transport = transport
         self.timeout = timeout
-        self.deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * 1_000_000_000)
+        self.deadline = DispatchTime.now().uptimeNanoseconds + UInt64(timeout * Double(NSEC_PER_SEC))
         self.usesExecutionTimeLimit = usesExecutionTimeLimit && ExecutionTimeLimit.isAvailable
         self.state = ScriptRunState(input: input)
     }
@@ -47,7 +47,7 @@ final class ScriptRun: Sendable {
         // deadline; otherwise it is a backstop that leaves the limit and the run loop time to finish first.
         let watchdogDelay = timeout + (usesExecutionTimeLimit ? 1 : 0.05)
         let watchdog = Task { [self] in
-            try? await Task.sleep(nanoseconds: UInt64(watchdogDelay * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(watchdogDelay * Double(NSEC_PER_SEC)))
             guard !Task.isCancelled else { return }
             finish(state.snapshot(failure: .timeout(source: state.sourceLabel, seconds: timeout)))
         }
@@ -63,7 +63,7 @@ final class ScriptRun: Sendable {
 
     func cancel() {
         state.cancel()
-        finish(state.snapshot(failure: ScriptFailure(source: state.sourceLabel, message: "Script cancelled")))
+        finish(state.snapshot(failure: .cancelled(source: state.sourceLabel)))
     }
 
     /// Runs on the dedicated thread. The runtime (VM, context, JS handles) is gone before the caller resumes.

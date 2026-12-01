@@ -200,10 +200,7 @@ public final class RequestRunner: Sendable {
             if !postSources.isEmpty {
                 let output = await scripts.run(ScriptInput(
                     phase: .postResponse, sources: postSources, request: Self.scriptRequest(for: item),
-                    response: ScriptResponse(
-                        code: response.statusCode, status: response.statusText, headers: response.headers,
-                        body: response.body, responseTime: response.duration * 1000
-                    ),
+                    response: ScriptResponse(response),
                     scopes: scopes, requestName: item.name
                 ))
                 scopes = output.scopes
@@ -278,13 +275,9 @@ public final class RequestRunner: Sendable {
     ) -> [ScriptSource] {
         let phaseName = phase == .preRequest ? "Pre-request" : "Post-response"
         var candidates: [(String, String)] = []
-        if let collection {
-            candidates.append((collection.name, phase == .preRequest ? collection.preRequestScript : collection.postResponseScript))
-        }
-        for folder in folders {
-            candidates.append((folder.name, phase == .preRequest ? folder.preRequestScript : folder.postResponseScript))
-        }
-        candidates.append((item.name, phase == .preRequest ? item.preRequestScript : item.postResponseScript))
+        if let collection { candidates.append((collection.name, collection.script(for: phase))) }
+        for folder in folders { candidates.append((folder.name, folder.script(for: phase))) }
+        candidates.append((item.name, item.script(for: phase)))
         return candidates
             .filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map { ScriptSource(label: "\(phaseName) · \($0.0)", code: $0.1) }

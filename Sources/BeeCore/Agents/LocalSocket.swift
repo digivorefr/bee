@@ -4,6 +4,9 @@ import Foundation
 /// The private socket between the MCP relay and the application: a Unix socket in Bee's data folder,
 /// open to its owner only, carrying one JSON message per line.
 public enum LocalSocket {
+    /// What the system may write of a program's path: `PROC_PIDPATHINFO_MAXSIZE`, which Swift does not import.
+    private static let pathBufferSize = 4 * Int(MAXPATHLEN)
+
     /// Where the application listens.
     public static func path(inDataDirectory directory: URL) -> String {
         directory.appendingPathComponent("agent.sock").path
@@ -64,7 +67,7 @@ public enum LocalSocket {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else { return nil }
         let bound = with(address) { bind(descriptor, $0, $1) }
-        guard bound == 0, chmod(path, 0o600) == 0, Darwin.listen(descriptor, 8) == 0 else {
+        guard bound == 0, chmod(path, SecureFile.filePermissions) == 0, Darwin.listen(descriptor, 8) == 0 else {
             close(descriptor)
             return nil
         }
@@ -93,7 +96,7 @@ public enum LocalSocket {
         var token = audit_token_t()
         var size = socklen_t(MemoryLayout<audit_token_t>.size)
         guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) == 0 else { return nil }
-        var buffer = [CChar](repeating: 0, count: 4096)
+        var buffer = [CChar](repeating: 0, count: Self.pathBufferSize)
         let length = proc_pidpath_audittoken(&token, &buffer, UInt32(buffer.count))
         let program = length > 0 ? String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self) : nil
         return (user, audit_token_to_pid(token), program)
@@ -150,7 +153,7 @@ public enum LocalSocket {
 
     /// The path of the program a process runs, as the system knows it.
     public static func programPath(of process: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 4096)
+        var buffer = [CChar](repeating: 0, count: Self.pathBufferSize)
         let length = proc_pidpath(process, &buffer, UInt32(buffer.count))
         guard length > 0 else { return nil }
         return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)

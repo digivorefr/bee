@@ -261,7 +261,7 @@ enum PostmanReader {
         if let rows = value["query"]?.array {
             return (base, rows.compactMap { row in
                 guard row.object != nil else { return nil }
-                return keyValue(key: row["key"]?.text ?? "", value: row["value"]?.text ?? "", disabled: row["disabled"], marked: row["beeSecret"], guesses: guesses)
+                return keyValue(row, guesses: guesses)
             })
         }
         let rows = rawQuery.split(separator: "&", omittingEmptySubsequences: true).map { pair in
@@ -276,7 +276,7 @@ enum PostmanReader {
     private static func pathVariables(_ value: JSONValue?, address: String, guesses: Bool) -> [KeyValue] {
         let rows = (value?["variable"]?.array ?? []).compactMap { entry -> KeyValue? in
             guard let key = entry["key"]?.text ?? entry["id"]?.text, !key.isEmpty else { return nil }
-            return keyValue(key: key, value: entry["value"]?.text ?? "", disabled: nil, marked: entry["beeSecret"], guesses: guesses)
+            return keyValue(key: key, value: entry["value"]?.text ?? "", disabled: nil, marked: entry[CollectionFile.secretMarker], guesses: guesses)
         }
         return PathVariables.storedRows(for: address, from: rows)
     }
@@ -307,7 +307,7 @@ enum PostmanReader {
         if let rows = value?.array {
             return rows.compactMap { row in
                 guard row.object != nil else { return nil }
-                return keyValue(key: row["key"]?.text ?? "", value: row["value"]?.text ?? "", disabled: row["disabled"], marked: row["beeSecret"], guesses: guesses)
+                return keyValue(row, guesses: guesses)
             }
         }
         // Old exports write headers as "Name: value" lines.
@@ -329,8 +329,21 @@ enum PostmanReader {
     ) -> KeyValue {
         KeyValue(
             key: key, value: value, isEnabled: disabled?.bool != true,
-            isSecret: marked?.bool == true || (guesses && !value.isEmpty && CredentialHeuristics.looksSensitive(name: key))
+            isSecret: marked?.bool == true || guessedSecret(name: key, value: value, guesses: guesses)
         )
+    }
+
+    /// A Postman row (`key`, `value`, `disabled`, and Bee's mark of a secret).
+    private static func keyValue(_ row: JSONValue, guesses: Bool) -> KeyValue {
+        keyValue(
+            key: row["key"]?.text ?? "", value: row["value"]?.text ?? "", disabled: row["disabled"],
+            marked: row[CollectionFile.secretMarker], guesses: guesses
+        )
+    }
+
+    /// In a file Bee did not write, a row named like a credential that has a value to protect is a secret.
+    private static func guessedSecret(name: String, value: String, guesses: Bool) -> Bool {
+        guesses && !value.isEmpty && CredentialHeuristics.looksSensitive(name: name)
     }
 
     // MARK: Body
@@ -347,7 +360,7 @@ enum PostmanReader {
             body.mode = .urlEncoded
             body.urlEncoded = (value["urlencoded"]?.array ?? []).compactMap { row in
                 guard row.object != nil else { return nil }
-                return keyValue(key: row["key"]?.text ?? "", value: row["value"]?.text ?? "", disabled: row["disabled"], marked: row["beeSecret"], guesses: guesses)
+                return keyValue(row, guesses: guesses)
             }
         case "formdata":
             body.mode = .formData
@@ -388,7 +401,7 @@ enum PostmanReader {
         let value = row["value"]?.text ?? ""
         return FormField(
             key: key, kind: .text, value: value, contentType: contentType, isEnabled: isEnabled,
-            isSecret: row["beeSecret"]?.bool == true || (guesses && !value.isEmpty && CredentialHeuristics.looksSensitive(name: key))
+            isSecret: row[CollectionFile.secretMarker]?.bool == true || guessedSecret(name: key, value: value, guesses: guesses)
         )
     }
 
@@ -459,10 +472,10 @@ enum PostmanReader {
             let exec = event["script"]?["exec"]
             let code = exec?.string ?? (exec?.array ?? []).compactMap(\.string).joined(separator: "\n")
             guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            switch event["listen"]?.string {
-            case "prerequest": preRequest.append(code)
-            case "test": postResponse.append(code)
-            default: break
+            switch event["listen"]?.string.flatMap(ScriptPhase.init(eventName:)) {
+            case .preRequest: preRequest.append(code)
+            case .postResponse: postResponse.append(code)
+            case nil: break
             }
         }
         return (preRequest.joined(separator: "\n"), postResponse.joined(separator: "\n"))
@@ -473,8 +486,8 @@ enum PostmanReader {
             guard let name = entry["key"]?.string ?? entry["id"]?.string else { return nil }
             return Variable(
                 name: name, value: entry["value"]?.text ?? "",
-                isSecret: entry["beeSecret"]?.bool == true || entry["type"]?.string == "secret"
-                    || (guesses && isSecretVariable(name: name, type: nil)),
+                isSecret: entry[CollectionFile.secretMarker]?.bool == true || entry["type"]?.string == "secret"
+                    || (guesses && CredentialHeuristics.looksSensitive(name: name)),
                 isEnabled: entry["disabled"]?.bool != true
             )
         }

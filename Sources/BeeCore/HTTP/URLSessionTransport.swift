@@ -4,6 +4,9 @@ import Synchronization
 /// Sends requests with URLSession. Nothing is written to disk: the session is ephemeral, without cache or
 /// credential storage, and its cookies live in memory for the life of the transport.
 public final class URLSessionTransport: HTTPTransport {
+    /// A timeout of 0 means none: a week stands for it, URLSession having no "never".
+    private static let unlimitedTimeout: TimeInterval = 7 * 24 * 3600
+
     /// Verifies certificates. Used whenever a request asks for verification.
     private let verifyingSession: URLSession
     /// Accepts any server certificate. URLSession remembers a trust exception it was handed, so requests that
@@ -52,10 +55,7 @@ public final class URLSessionTransport: HTTPTransport {
             let (data, response): (Data, URLResponse)
             switch request.body {
             case .file(let file):
-                var isDirectory: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory), !isDirectory.boolValue,
-                      FileManager.default.isReadableFile(atPath: file.path)
-                else {
+                guard FileManager.default.isReadableRegularFile(atPath: file.path) else {
                     throw TransportError.other("The file to upload does not exist or cannot be read.")
                 }
                 (data, response) = try await session.upload(for: urlRequest, fromFile: file, delegate: delegate)
@@ -88,7 +88,7 @@ public final class URLSessionTransport: HTTPTransport {
     private static func makeURLRequest(_ request: ResolvedRequest) -> URLRequest {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
-        urlRequest.timeoutInterval = request.timeout > 0 ? request.timeout : 7 * 24 * 3600
+        urlRequest.timeoutInterval = request.timeout > 0 ? request.timeout : Self.unlimitedTimeout
         urlRequest.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         urlRequest.httpShouldHandleCookies = true
         for header in request.headers { urlRequest.addValue(header.value, forHTTPHeaderField: header.name) }

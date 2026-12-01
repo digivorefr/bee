@@ -92,7 +92,7 @@ import Testing
             #expect(String(decoding: echoed.bodyData, as: UTF8.self) == "name=Jane+Doe")
             #expect(echoed.headers["authorization"] == "Bearer tok")
             #expect(echoed.headers["content-type"] == "application/x-www-form-urlencoded")
-            #expect(echoed.headers["user-agent"] == "Bee/1.0")
+            #expect(echoed.headers["user-agent"] == RequestBuilder.userAgent)
         }
     }
 

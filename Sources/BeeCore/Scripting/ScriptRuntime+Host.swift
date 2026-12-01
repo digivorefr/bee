@@ -139,21 +139,14 @@ extension ScriptRuntime {
 
     private func initialPayload() -> [String: Any] {
         var payload: [String: Any] = [
-            "eventName": input.phase == .preRequest ? "prerequest" : "test",
+            "eventName": input.phase.eventName,
             "requestName": input.requestName,
             "writable": state.allowsRequestChanges,
             "request": Self.payload(for: state.currentRequest),
         ]
         if let name = state.environmentName { payload["environmentName"] = name }
         if input.phase == .postResponse, let response = input.response {
-            payload["response"] = [
-                "code": response.code,
-                "status": response.status,
-                "headers": response.headers.map { [$0.name, $0.value] },
-                "text": Self.text(of: response.body),
-                "responseTime": response.responseTime,
-                "size": response.body.count,
-            ] as [String: Any]
+            payload["response"] = Self.payload(for: response)
         }
         return payload
     }
@@ -168,30 +161,29 @@ extension ScriptRuntime {
         return payload
     }
 
-    static func payload(for response: HTTPResponse) -> [String: Any] {
+    static func payload(for response: ScriptResponse) -> [String: Any] {
         [
-            "code": response.statusCode,
-            "status": response.statusText.isEmpty
-                ? HTTPURLResponse.localizedString(forStatusCode: response.statusCode).capitalized
-                : response.statusText,
+            "code": response.code,
+            "status": response.status,
             "headers": response.headers.map { [$0.name, $0.value] },
-            "text": text(of: response.body),
-            "responseTime": response.duration * 1000,
+            "text": String(decoding: response.body, as: UTF8.self),
+            "responseTime": response.responseTime,
             "size": response.body.count,
         ]
     }
 
-    private static func text(of body: Data) -> String {
-        String(decoding: body, as: UTF8.self)
+    /// The headers a script describes as `[name, value]` pairs; a malformed pair is left out.
+    private static func headers(in object: [String: Any]) -> [HeaderEntry] {
+        (object["headers"] as? [[String]] ?? []).compactMap { pair in
+            pair.count == 2 ? HeaderEntry(name: pair[0], value: pair[1]) : nil
+        }
     }
 
     private static func decodeRequest(_ json: String) -> ScriptRequest? {
         guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               let method = object["method"] as? String, let url = object["url"] as? String
         else { return nil }
-        let headers = (object["headers"] as? [[String]] ?? []).compactMap { pair in
-            pair.count == 2 ? HeaderEntry(name: pair[0], value: pair[1]) : nil
-        }
+        let headers = headers(in: object)
         return ScriptRequest(method: method, url: url, headers: headers, body: object["body"] as? String)
     }
 
@@ -238,13 +230,11 @@ extension ScriptRuntime {
                 message: "bee.sendRequest only supports absolute http(s) URLs: \(object["url"] as? String ?? "")"
             ))
         }
-        let headers = (object["headers"] as? [[String]] ?? []).compactMap { pair in
-            pair.count == 2 ? HeaderEntry(name: pair[0], value: pair[1]) : nil
-        }
+        let headers = headers(in: object)
         let body: ResolvedBody = (object["body"] as? String).map { $0.isEmpty ? .none : .data(Data($0.utf8)) } ?? .none
         return .success(ResolvedRequest(
             method: object["method"] as? String ?? "GET", url: url, headers: headers, body: body,
-            timeout: 30, followRedirects: true, verifyTLS: true
+            timeout: AppSettings().timeout, followRedirects: true, verifyTLS: true
         ))
     }
 }

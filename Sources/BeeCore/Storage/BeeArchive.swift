@@ -43,7 +43,7 @@ extension Collection {
     func withFreshIdentifiers() -> Collection {
         var copy = self
         copy.id = UUID()
-        copy.variables = copy.variables.map { $0.withFreshIdentifier() }
+        copy.variables = copy.variables.map { $0.withFreshID() }
         copy.auth = copy.auth.duplicated()
         copy.items = copy.items.map { $0.withFreshIdentifiers() }
         return copy
@@ -69,15 +69,7 @@ extension Environment {
     func withFreshIdentifiers() -> Environment {
         var copy = self
         copy.id = UUID()
-        copy.variables = copy.variables.map { $0.withFreshIdentifier() }
-        return copy
-    }
-}
-
-extension Variable {
-    func withFreshIdentifier() -> Variable {
-        var copy = self
-        copy.id = UUID()
+        copy.variables = copy.variables.map { $0.withFreshID() }
         return copy
     }
 }

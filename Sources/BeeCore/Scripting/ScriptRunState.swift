@@ -204,4 +204,9 @@ extension ScriptFailure {
     static func timeout(source: String, seconds: TimeInterval) -> ScriptFailure {
         ScriptFailure(source: source, message: "Script timed out after \(String(format: "%g", seconds)) s")
     }
+
+    /// The run was cancelled before the script finished.
+    static func cancelled(source: String) -> ScriptFailure {
+        ScriptFailure(source: source, message: "Script cancelled")
+    }
 }

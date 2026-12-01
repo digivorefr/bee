@@ -142,6 +142,14 @@ public struct AgentReply: Codable, Sendable, Equatable {
 /// What the reading tools answer, built from the workspace alone. Nothing here can return a secret value:
 /// requests go through the same projection as the collection files, which never holds one.
 public enum AgentReader {
+    /// The longest a name or a line is shown, in characters.
+    public static let lineLimit = 600
+    /// How much of a body an agent reads at once, in characters; it asks for the rest piece by piece.
+    public static let bodyPieceLimit = 60000
+    /// How much of a fork's body, and of one of its lines, the question about a fork shows.
+    public static let changedBodyLimit = 20000
+    public static let changedLineLimit = 4000
+
     public static func collections(_ collections: [Collection]) -> JSONValue {
         .array(collections.map { collection in
             .object([
@@ -206,7 +214,7 @@ public enum AgentReader {
     /// A text someone else wrote, as it may be shown to the person inside what Bee says: on one line, every
     /// line break and every character that hides or reorders text made visible, cut when long. What an agent
     /// writes (an address, a name, a header) cannot then pass for a sentence of Bee's.
-    public static func oneLine(_ text: String, limit: Int = 600) -> String {
+    public static func oneLine(_ text: String, limit: Int = lineLimit) -> String {
         var shown = ""
         var count = 0
         for character in text {
@@ -235,7 +243,9 @@ public enum AgentReader {
     /// What a fork sends that its original does not, spelled out for the person who is asked to allow it:
     /// each part that differs, with its rows and its text. A secret shows as the mask. Empty when the
     /// fork says what its original says.
-    public static func changes(of fork: RequestFork, from original: RequestItem, bodyLimit: Int = 20000, lineLimit: Int = 4000) -> String {
+    public static func changes(
+        of fork: RequestFork, from original: RequestItem, bodyLimit: Int = changedBodyLimit, lineLimit: Int = changedLineLimit
+    ) -> String {
         let item = fork.item
         var lines: [String] = []
         func line(_ text: String) { lines.append("  " + oneLine(text, limit: lineLimit)) }
@@ -494,14 +504,8 @@ public enum AgentReader {
     /// Where an address sends: its scheme, host and port as written, variables included, without the rest.
     /// Letters are lowercased except in the names of variables, which tell `{{host}}` from `{{HOST}}`.
     public static func origin(of address: String) -> String {
-        let trimmed = address.trimmingCharacters(in: .whitespaces)
-        var rest = Substring(trimmed)
-        var scheme = ""
-        if let mark = trimmed.range(of: "://") {
-            scheme = String(trimmed[..<mark.upperBound])
-            rest = trimmed[mark.upperBound...]
-        }
-        let origin = scheme + rest.prefix { !"/?#".contains($0) }
+        let parts = AddressParts(address.trimmingCharacters(in: .whitespaces))
+        let origin = parts.scheme + parts.authority
         var result = ""
         var remaining = Substring(origin)
         while let open = remaining.range(of: "{{") {
@@ -517,8 +521,8 @@ public enum AgentReader {
 
     /// The body of a response as an agent reads it: its text from `offset`, `limit` characters at most, and
     /// what to ask for when more follows. Bytes that are not text are counted, not shown.
-    public static func body(_ body: Data, from offset: Int = 0, limit: Int = 60000) -> [String] {
-        if body.prefix(1024).contains(0) { return ["Body: \(body.count) bytes that are not text."] }
+    public static func body(_ body: Data, from offset: Int = 0, limit: Int = bodyPieceLimit) -> [String] {
+        if body.looksBinary { return ["Body: \(body.count) bytes that are not text."] }
         // As it was received: in UTF-8, or byte for byte in a charset Bee does not know.
         let text = String(data: body, encoding: .utf8) ?? String(data: body, encoding: .isoLatin1) ?? ""
         let count = text.count

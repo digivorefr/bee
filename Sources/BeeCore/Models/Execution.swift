@@ -346,17 +346,18 @@ public struct AppSettings: Hashable, Sendable, Codable {
         checksForUpdates = try container.decodeIfPresent(Bool.self, forKey: .checksForUpdates) ?? defaults.checksForUpdates
         lastUpdateCheck = try container.decodeIfPresent(Date.self, forKey: .lastUpdateCheck)
         collectionsFolder = try container.decodeIfPresent(String.self, forKey: .collectionsFolder)
-        agentsEnabled = try container.decodeIfPresent(Bool.self, forKey: .agentsEnabled) ?? false
-        agentAccess = (try? container.decodeIfPresent(AgentAccess.self, forKey: .agentAccess)) ?? .read
-        agentCollections = try container.decodeIfPresent([UUID].self, forKey: .agentCollections) ?? []
-        agentPrograms = try container.decodeIfPresent([String].self, forKey: .agentPrograms) ?? []
+        agentsEnabled = try container.decodeIfPresent(Bool.self, forKey: .agentsEnabled) ?? defaults.agentsEnabled
+        agentAccess = (try? container.decodeIfPresent(AgentAccess.self, forKey: .agentAccess)) ?? defaults.agentAccess
+        agentCollections = try container.decodeIfPresent([UUID].self, forKey: .agentCollections) ?? defaults.agentCollections
+        agentPrograms = try container.decodeIfPresent([String].self, forKey: .agentPrograms) ?? defaults.agentPrograms
         // An order a later version adds reads as the one the person arranged.
-        collectionOrder = (try? container.decodeIfPresent(ListOrder.self, forKey: .collectionOrder)) ?? .manual
-        environmentOrder = (try? container.decodeIfPresent(ListOrder.self, forKey: .environmentOrder)) ?? .manual
+        collectionOrder = (try? container.decodeIfPresent(ListOrder.self, forKey: .collectionOrder)) ?? defaults.collectionOrder
+        environmentOrder = (try? container.decodeIfPresent(ListOrder.self, forKey: .environmentOrder)) ?? defaults.environmentOrder
         // One order a later version adds is left out, not all of them.
         let orders = (try? container.decodeIfPresent([String: String].self, forKey: .requestOrders)) ?? [:]
         requestOrders = orders.compactMapValues(ListOrder.init(rawValue:))
-        securedCredentialVariables = try container.decodeIfPresent(Bool.self, forKey: .securedCredentialVariables) ?? false
+        securedCredentialVariables = try container.decodeIfPresent(Bool.self, forKey: .securedCredentialVariables)
+            ?? defaults.securedCredentialVariables
     }
 }
 

@@ -147,17 +147,7 @@ public extension Collection {
     }
 
     /// The identifier of every folder and request it holds, at any depth.
-    var nodeIDs: Set<UUID> {
-        var ids: Set<UUID> = []
-        func walk(_ nodes: [CollectionNode]) {
-            for node in nodes {
-                ids.insert(node.id)
-                walk(node.children ?? [])
-            }
-        }
-        walk(items)
-        return ids
-    }
+    var nodeIDs: Set<UUID> { items.allIDs }
 
     func node(id: UUID) -> CollectionNode? {
         func search(_ nodes: [CollectionNode]) -> CollectionNode? {
@@ -435,5 +425,15 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
         for index in collections.indices { secure(&collections[index].variables, in: collections[index].name) }
         secure(&globals, in: "Globals")
         return secured
+    }
+}
+
+extension [CollectionNode] {
+    /// The identifier of every folder and request, at any depth.
+    var allIDs: Set<UUID> {
+        reduce(into: []) { ids, node in
+            ids.insert(node.id)
+            ids.formUnion((node.children ?? []).allIDs)
+        }
     }
 }

@@ -158,15 +158,3 @@ public enum URLTemplate {
         return result
     }
 }
-
-public extension TemplateEngine {
-    /// True when the text holds at least one placeholder and nothing else but whitespace: a reference to
-    /// variables, not a value of its own.
-    static func isPlaceholderOnly(_ text: String) -> Bool {
-        let tokens = tokens(in: text)
-        guard tokens.contains(where: { $0.kind != .text }) else { return false }
-        return tokens.allSatisfy { token in
-            token.kind != .text || text[token.range].allSatisfy(\.isWhitespace)
-        }
-    }
-}

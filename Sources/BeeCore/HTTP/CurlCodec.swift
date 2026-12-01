@@ -103,8 +103,7 @@ public enum CurlCodec {
             bodyOptions.append("--data-binary \(quote("@" + body.binaryPath))")
             derivedContentType = RequestBuilder.mimeType(forPath: body.binaryPath)
         case .graphQL:
-            let variables = body.graphQLVariables.trimmingCharacters(in: .whitespacesAndNewlines)
-            let json = "{\"query\":\(RequestBuilder.jsonString(body.graphQLQuery)),\"variables\":\(variables.isEmpty ? "{}" : variables)}"
+            let json = RequestBuilder.graphQLEnvelope(query: body.graphQLQuery, variables: body.graphQLVariables)
             bodyOptions.append("--data-raw \(quote(json))")
             derivedContentType = "application/json"
         }
@@ -305,14 +304,10 @@ public enum CurlCodec {
         // Address, credentials embedded in it, query rows
         var (base, params) = URLTemplate.split(rawURL)
         var user = parsed.user
-        if let schemeEnd = base.range(of: "://") {
-            let rest = base[schemeEnd.upperBound...]
-            let authority = rest.prefix { !"/?#".contains($0) }
-            if let at = authority.lastIndex(of: "@") {
-                let userinfo = String(authority[..<at])
-                if user == nil, !userinfo.isEmpty { user = userinfo }
-                base = String(base[..<schemeEnd.upperBound]) + rest[authority.index(after: at)...]
-            }
+        let parts = AddressParts(base)
+        if !parts.scheme.isEmpty, let userinfo = parts.userInfo {
+            if user == nil, !userinfo.isEmpty { user = String(userinfo) }
+            base = String(parts.scheme + parts.hostAndPort + parts.rest)
         }
 
         // Method
@@ -482,9 +477,8 @@ public enum CurlCodec {
     /// The last path component of the address, or its host when there is none.
     private static func requestLabel(for address: String) -> String {
         let withoutFragment = address.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? address
-        var rest = Substring(withoutFragment)
-        if let scheme = rest.range(of: "://") { rest = rest[scheme.upperBound...] }
-        let parts = rest.split(separator: "/", omittingEmptySubsequences: true)
+        let pieces = AddressParts(withoutFragment)
+        let parts = (pieces.authority + pieces.rest).split(separator: "/", omittingEmptySubsequences: true)
         if parts.count > 1, let last = parts.last { return String(last) }
         let authority = parts.first.map(String.init) ?? address
         if authority.hasPrefix("[") || authority.hasPrefix("{{") { return authority }

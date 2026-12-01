@@ -60,6 +60,9 @@ public enum RequestBuilder {
         return candidates.first { $0.kind != .inherit } ?? AuthConfig(kind: .none)
     }
 
+    /// Sent unless the request names its own: `Bee/` and the version of the application that sends it.
+    public static let userAgent = "Bee/" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
+
     /// Renders and assembles the request. `auth` is the effective authorization (see ``effectiveAuth(for:folders:collection:)``).
     /// - Parameter chosenFiles: the paths the person chose in Bee (see `Workspace.chosenFiles`); a file the
     ///   request names that is not one of them is not read. `nil` reads any.
@@ -141,7 +144,7 @@ public enum RequestBuilder {
 
         let body = try makeBody(item.body, renderer: &renderer)
         if let contentType = body.contentType { addHeaderIfAbsent("Content-Type", contentType) }
-        addHeaderIfAbsent("User-Agent", "Bee/1.0")
+        addHeaderIfAbsent("User-Agent", userAgent)
         addHeaderIfAbsent("Accept", "*/*")
 
         // The scheme is decided from the real address and written the same in what is shown.
@@ -221,7 +224,7 @@ public enum RequestBuilder {
         }
 
         private mutating func record(_ result: RenderResult) -> RenderResult {
-            for name in result.unresolved where !unresolved.contains(name) { unresolved.append(name) }
+            unresolved.appendOnce(result.unresolved)
             return result
         }
     }
@@ -251,16 +254,14 @@ public enum RequestBuilder {
     }
 
     private static func hasScheme(_ address: String) -> Bool {
-        guard let range = address.range(of: "://"), range.lowerBound > address.startIndex else { return false }
-        let scheme = address[..<range.lowerBound]
+        let scheme = AddressParts(address).scheme.dropLast(3)
         return scheme.first?.isLetter == true
             && scheme.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }
     }
 
     /// True for hosts that rarely speak TLS: loopback, `.local`, `.localhost` and private-range addresses.
     private static func prefersPlainHTTP(_ address: String) -> Bool {
-        var authority = address.prefix { !"/?#".contains($0) }
-        if let at = authority.lastIndex(of: "@") { authority = authority[authority.index(after: at)...] }
+        let authority = AddressParts(address).hostAndPort
         let host: Substring
         if authority.hasPrefix("[") {
             host = authority.prefix { $0 != "]" }.dropFirst()
@@ -332,10 +333,16 @@ public enum RequestBuilder {
             let renderedVariables = renderer.render(body.graphQLVariables)
             let variables = try graphQLVariables(renderedVariables.text)
             let shownVariables = renderedVariables.shown.trimmingCharacters(in: .whitespacesAndNewlines)
-            let json = "{\"query\":\(jsonString(query.text)),\"variables\":\(variables)}"
-            let shown = "{\"query\":\(jsonString(query.shown)),\"variables\":\(shownVariables.isEmpty ? "{}" : shownVariables)}"
+            let json = graphQLEnvelope(query: query.text, variables: variables)
+            let shown = graphQLEnvelope(query: query.shown, variables: shownVariables)
             return BuiltBody(body: .data(Data(json.utf8)), contentType: "application/json", shown: shown)
         }
+    }
+
+    /// The JSON a GraphQL request sends: the query, and the variables as written (`{}` when blank).
+    static func graphQLEnvelope(query: String, variables: String) -> String {
+        let variables = variables.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "{\"query\":\(jsonString(query)),\"variables\":\(variables.isEmpty ? "{}" : variables)}"
     }
 
     /// Validates the variables text as a JSON object and returns it as written (`{}` when blank).
@@ -399,10 +406,7 @@ public enum RequestBuilder {
         if let chosen = renderer.chosenFiles, !written.isEmpty, !chosen.contains(written) { throw .fileNotChosen(written) }
         let rendered = renderer.render(template)
         let path = (rendered.text.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
-        var isDirectory: ObjCBool = false
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue,
-              FileManager.default.isReadableFile(atPath: path)
-        else {
+        guard !path.isEmpty, FileManager.default.isReadableRegularFile(atPath: path) else {
             throw .fileNotFound(rendered.usedSecret ? template : path)
         }
         return (path, URL(fileURLWithPath: path))
