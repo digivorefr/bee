@@ -302,31 +302,19 @@ struct ConsoleSection: View {
         }
     }
 
-    @ViewBuilder
+    /// A glyph in the color of the level; a plain log is a small dot.
     private func levelMark(_ level: ConsoleLevel) -> some View {
-        switch level {
-        case .warn:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.warning)
-                .accessibilityHidden(true)
-        case .error:
-            Image(systemName: "xmark.circle.fill")
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.negative)
-                .accessibilityHidden(true)
-        case .info:
-            Image(systemName: "info.circle")
-                .font(Theme.text(Theme.Size.caption))
-                .foregroundStyle(Theme.inkSecondary)
-                .accessibilityHidden(true)
-        case .log:
-            Image(systemName: "circle.fill")
-                .font(Theme.text(Theme.Size.caption))
-                .scaleEffect(0.4)
-                .foregroundStyle(Theme.inkTertiary)
-                .accessibilityHidden(true)
+        let mark: (glyph: String, color: Color, scale: CGFloat) = switch level {
+        case .warn: ("exclamationmark.triangle.fill", Theme.warning, 1)
+        case .error: ("xmark.circle.fill", Theme.negative, 1)
+        case .info: ("info.circle", Theme.inkSecondary, 1)
+        case .log: ("circle.fill", Theme.inkTertiary, 0.4)
         }
+        return Image(systemName: mark.glyph)
+            .font(Theme.text(Theme.Size.caption))
+            .scaleEffect(mark.scale)
+            .foregroundStyle(mark.color)
+            .accessibilityHidden(true)
     }
 
     /// The level in words for warnings and errors, then where the line comes from.

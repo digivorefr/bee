@@ -408,15 +408,7 @@ private struct OutcomeView: View {
     }
 
     private func isExpanded(_ section: ResponseSection) -> Binding<Bool> {
-        Binding(
-            get: { session.expandedResponseSections.contains(section) },
-            set: { isOpen in
-                if isOpen {
-                    session.expandedResponseSections.insert(section)
-                } else {
-                    session.expandedResponseSections.remove(section)
-                }
-            }
-        )
+        @Bindable var session = session
+        return $session.expandedResponseSections.contains(section)
     }
 }

@@ -16,9 +16,17 @@ struct DetailView: View {
                     EmptyDetailView()
                 }
             case .folder(let id):
-                FolderPageView(folderID: id).id(id)
+                if let folder = model.folder(id: id) {
+                    ScriptedNodePage(folder: folder, model: model).id(id)
+                } else {
+                    EmptyDetailView()
+                }
             case .collection(let id):
-                CollectionPageView(collectionID: id).id(id)
+                if let collection = model.collection(id: id) {
+                    ScriptedNodePage(collection: collection, model: model).id(id)
+                } else {
+                    EmptyDetailView()
+                }
             case .environment(let id):
                 EnvironmentPageView(environmentID: id).id(id)
             case .globals:

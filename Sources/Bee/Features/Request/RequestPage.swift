@@ -28,16 +28,8 @@ private struct RequestSectionView: View {
     @ViewState private var isHovered = false
 
     private var isExpanded: Binding<Bool> {
-        Binding(
-            get: { session.expandedRequestSections.contains(section) },
-            set: { isOpen in
-                if isOpen {
-                    session.expandedRequestSections.insert(section)
-                } else {
-                    session.expandedRequestSections.remove(section)
-                }
-            }
-        )
+        @Bindable var session = session
+        return $session.expandedRequestSections.contains(section)
     }
 
     private var count: Int? {
@@ -308,10 +300,15 @@ private struct ScriptExamplesMenu: View {
     @Binding var script: String
 
     var body: some View {
-        RequestQuietMenu("Examples") {
+        QuietMenu {
             ForEach(examples) { example in
                 Button(example.title) { insert(example.code) }
             }
+        } label: {
+            Text("Examples")
+                .font(Theme.text())
+                .foregroundStyle(Theme.inkSecondary)
+                .contentShape(Rectangle())
         }
         .help("Insert an example at the end of the script")
     }

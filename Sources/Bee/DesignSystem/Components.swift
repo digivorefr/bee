@@ -234,6 +234,64 @@ struct QuietButtonStyle: ButtonStyle {
     }
 }
 
+/// The buttons that end a dialog or a sheet: outlined, at its trailing edge.
+struct DialogActions<Buttons: View>: View {
+    private let buttons: Buttons
+
+    init(@ViewBuilder _ buttons: () -> Buttons) {
+        self.buttons = buttons()
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Space.s) {
+            Spacer(minLength: 0)
+            buttons
+        }
+        .buttonStyle(OutlineButtonStyle())
+    }
+}
+
+// MARK: - Menus
+
+/// A menu as quiet as the words or the glyph that label it: no bezel, no indicator.
+struct QuietMenu<Label: View, Items: View>: View {
+    private let isHoverable: Bool
+    private let hugsLabel: Bool
+    private let items: Items
+    private let label: Label
+
+    /// - Parameters:
+    ///   - isHoverable: true among quiet buttons, whose hover ground it then takes.
+    ///   - hugsLabel: false to fill the frame it is given instead of hugging its label.
+    init(
+        isHoverable: Bool = false, hugsLabel: Bool = true,
+        @ViewBuilder items: () -> Items, @ViewBuilder label: () -> Label
+    ) {
+        self.isHoverable = isHoverable
+        self.hugsLabel = hugsLabel
+        self.items = items()
+        self.label = label()
+    }
+
+    var body: some View {
+        let menu = Menu {
+            items
+        } label: {
+            label
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        Group {
+            if isHoverable {
+                menu.buttonStyle(QuietButtonStyle())
+            } else {
+                menu.buttonStyle(.plain)
+            }
+        }
+        .fixedSize(horizontal: hugsLabel, vertical: hugsLabel)
+    }
+}
+
 // MARK: - Small marks
 
 /// The HTTP method as quiet monochrome capitals.

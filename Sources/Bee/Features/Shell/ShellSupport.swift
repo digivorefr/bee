@@ -17,8 +17,6 @@ enum ShellMetrics {
     static let glyphColumn: CGFloat = Theme.Space.xl
     /// Holds the longest method (`OPTIONS`) at caption size.
     static let methodColumn: CGFloat = Theme.Space.xxl + Theme.Space.xl
-    /// A bare table row.
-    static let tableRow: CGFloat = Theme.Space.xl + Theme.Space.xs
     /// From the text of a sidebar row to halfway to the next one: where the line of a drop is drawn.
     static let rowGap: CGFloat = Theme.Space.xs + 2
     static let variableNameColumn: CGFloat = 220
@@ -253,6 +251,11 @@ final class ShellState {
         return true
     }
 
+    /// Dropped `dragged`, of `list`: it moves once the drag is over, or at once when no pick-up was seen to start.
+    func drop(_ list: Picked.List, dragged: UUID, move: @escaping (UUID) -> Void) {
+        if !drop(list, move: move) { move(dragged) }
+    }
+
     func putDown() {
         picked = nil
         mark(nil)
@@ -265,8 +268,11 @@ final class ShellState {
         if toggled.contains(id) { toggled.remove(id) } else { toggled.insert(id) }
     }
 
-    func expandCollection(_ id: UUID) { toggled.remove(id) }
-    func expandFolder(_ id: UUID) { toggled.insert(id) }
+    /// Opens a collection, and one of its folders, so that what goes there is on screen.
+    func expand(collection: UUID, folder: UUID?) {
+        toggled.remove(collection)
+        if let folder { toggled.insert(folder) }
+    }
 
     /// Opens every row above the selected one so it is on screen.
     func reveal(_ selection: SidebarSelection?, in workspace: Workspace) {
@@ -278,8 +284,8 @@ final class ShellState {
         default: return
         }
         guard let collection = workspace.collection(containing: nodeID) else { return }
-        expandCollection(collection.id)
-        for folder in collection.ancestry(of: nodeID) ?? [] { expandFolder(folder.id) }
+        expand(collection: collection.id, folder: nil)
+        for folder in collection.ancestry(of: nodeID) ?? [] { expand(collection: collection.id, folder: folder.id) }
     }
 
     func beginRename(_ selection: SidebarSelection, name: String) {
@@ -401,23 +407,16 @@ enum ShellActions {
             model.inform("A folder lives in a collection. Select a collection or a folder first.")
             return
         }
-        let shell = ShellState.shared
-        shell.expandCollection(target.collectionID)
-        if let folderID = target.folderID { shell.expandFolder(folderID) }
-        model.newFolder(inCollection: target.collectionID, parent: target.folderID)
+        newFolder(model, inCollection: target.collectionID, parent: target.folderID)
     }
 
     static func newRequest(_ model: AppModel, inCollection collectionID: UUID, folder folderID: UUID?) {
-        let shell = ShellState.shared
-        shell.expandCollection(collectionID)
-        if let folderID { shell.expandFolder(folderID) }
+        ShellState.shared.expand(collection: collectionID, folder: folderID)
         model.addRequest(RequestItem(), toCollection: collectionID, folder: folderID)
     }
 
     static func newFolder(_ model: AppModel, inCollection collectionID: UUID, parent folderID: UUID?) {
-        let shell = ShellState.shared
-        shell.expandCollection(collectionID)
-        if let folderID { shell.expandFolder(folderID) }
+        ShellState.shared.expand(collection: collectionID, folder: folderID)
         model.newFolder(inCollection: collectionID, parent: folderID)
     }
 
@@ -455,6 +454,11 @@ enum ShellActions {
                 forkCount: model.forkCount(in: collection.items)
             )
         }
+    }
+
+    /// Asks first: the variables and secrets of an environment cannot be told from its row.
+    static func deleteEnvironment(_ environment: BeeCore.Environment) {
+        ShellState.shared.pendingDelete = .environment(id: environment.id, name: environment.name)
     }
 
     static func confirm(_ pending: ShellState.PendingDelete, model: AppModel) {

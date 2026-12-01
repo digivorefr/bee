@@ -120,17 +120,6 @@ private func variablesSummary(_ variables: [Variable]) -> String {
     return names.isEmpty ? "None" : names.joined(separator: ", ")
 }
 
-/// The table with its checkboxes hanging in the gutter, so names line up with the headings.
-private struct HangingVariablesTable: View {
-    @Binding var variables: [Variable]
-    let context: VariableContext
-
-    var body: some View {
-        VariablesTable(variables: $variables, context: context)
-            .padding(.leading, -Theme.Space.xl)
-    }
-}
-
 // MARK: - Environment
 
 struct EnvironmentPageView: View {
@@ -140,10 +129,15 @@ struct EnvironmentPageView: View {
     var body: some View {
         if let environment = model.environment(id: environmentID) {
             let isActive = model.workspace.activeEnvironmentID == environmentID
+            // Read from the model each time, and written back at once.
+            let edited = Binding(
+                get: { model.environment(id: environmentID) ?? environment },
+                set: { model.updateEnvironment($0) }
+            )
             DocumentPage {
                 Group {
                     HStack(alignment: .center, spacing: Theme.Space.m) {
-                        NameHeadline(name: binding(\.name, default: ""), label: "Environment name")
+                        NameHeadline(name: edited.name, label: "Environment name")
                         Spacer(minLength: Theme.Space.m)
                         if isActive {
                             Text("Active")
@@ -154,8 +148,8 @@ struct EnvironmentPageView: View {
                                 .buttonStyle(OutlineButtonStyle())
                         }
                     }
-                    HangingVariablesTable(
-                        variables: binding(\.variables, default: []),
+                    VariablesTable(
+                        variables: edited.variables,
                         context: VariableContext(environment: environment.variables, globals: model.workspace.globals)
                     )
                     SecretsCaption()
@@ -165,18 +159,6 @@ struct EnvironmentPageView: View {
         } else {
             EmptyDetailView()
         }
-    }
-
-    /// Reads the current value from the model each time, and writes it back at once.
-    private func binding<Value>(_ keyPath: WritableKeyPath<BeeCore.Environment, Value>, default fallback: Value) -> Binding<Value> {
-        Binding(
-            get: { model.environment(id: environmentID)?[keyPath: keyPath] ?? fallback },
-            set: { value in
-                guard var current = model.environment(id: environmentID) else { return }
-                current[keyPath: keyPath] = value
-                model.updateEnvironment(current)
-            }
-        )
     }
 }
 
@@ -194,7 +176,7 @@ struct GlobalsPageView: View {
                         .foregroundStyle(Theme.ink)
                     Caption("Variables every request can use, whatever the active environment.")
                 }
-                HangingVariablesTable(
+                VariablesTable(
                     variables: Binding(get: { model.workspace.globals }, set: { model.updateGlobals($0) }),
                     context: VariableContext(
                         environment: model.workspace.activeEnvironment?.variables ?? [],
@@ -208,156 +190,121 @@ struct GlobalsPageView: View {
     }
 }
 
-// MARK: - Collection
+// MARK: - Collection and folder
 
-struct CollectionPageView: View {
-    @Environment(AppModel.self) private var model
-    let collectionID: UUID
-    @ViewState private var expanded: Set<PagePart> = [.variables, .authorization]
+/// What a collection and a folder share on their page: a name, notes, and the authorization and scripts that
+/// every request under them takes.
+protocol ScriptedNode {
+    var name: String { get set }
+    var notes: String { get set }
+    var auth: AuthConfig { get set }
+    var preRequestScript: String { get set }
+    var postResponseScript: String { get set }
+}
+
+extension Collection: ScriptedNode {}
+extension Folder: ScriptedNode {}
+
+/// The page of a collection or a folder: its name and notes, the variables of a collection, then the
+/// authorization and the scripts of every request under it.
+struct ScriptedNodePage<Node: ScriptedNode>: View {
+    /// Read from the model each time, and written back at once (the model keeps the items of the node).
+    @Binding private var node: Node
+    /// The variables of a collection; `nil` for a folder, which has none.
+    private let variables: Binding<[Variable]>?
+    private let nameLabel: String
+    /// False for a collection, which has no parent to inherit an authorization from.
+    private let allowsInherit: Bool
+    private let scriptsCaption: String
+    private let context: VariableContext
+    @ViewState private var expanded: Set<PagePart>
     @ViewState private var isSeeded = false
 
-    var body: some View {
-        if let collection = model.collection(id: collectionID) {
-            let context = model.variableContext(collectionID: collectionID)
-            DocumentPage {
-                Group {
-                    NameHeadline(name: binding(\.name, default: ""), label: "Collection name")
-                    NotesField(notes: binding(\.notes, default: ""))
-                }
-                .afterGutter()
+    private init(
+        node: Binding<Node>, variables: Binding<[Variable]>?, nameLabel: String, allowsInherit: Bool,
+        scriptsCaption: String, context: VariableContext
+    ) {
+        _node = node
+        self.variables = variables
+        self.nameLabel = nameLabel
+        self.allowsInherit = allowsInherit
+        self.scriptsCaption = scriptsCaption
+        self.context = context
+        _expanded = ViewState(initialValue: variables == nil ? [.authorization] : [.variables, .authorization])
+    }
 
+    var body: some View {
+        DocumentPage {
+            Group {
+                NameHeadline(name: $node.name, label: nameLabel)
+                NotesField(notes: $node.notes)
+            }
+            .afterGutter()
+
+            if let variables {
+                let current = variables.wrappedValue
                 DocumentSection(
-                    "Variables", count: collection.variables.isEmpty ? nil : collection.variables.count,
-                    isExpanded: isExpanded(.variables)
+                    "Variables", count: current.isEmpty ? nil : current.count, isExpanded: $expanded.contains(.variables)
                 ) {
-                    QuietSummary(variablesSummary(collection.variables))
+                    QuietSummary(variablesSummary(current))
                 } content: {
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        HangingVariablesTable(variables: binding(\.variables, default: []), context: context)
+                        VariablesTable(variables: variables, context: context)
                         SecretsCaption()
                     }
                 }
-
-                DocumentSection("Authorization", isExpanded: isExpanded(.authorization)) {
-                    QuietSummary(AuthEditor.summary(of: collection.auth))
-                } content: {
-                    AuthEditor(
-                        auth: binding(\.auth, default: AuthConfig(kind: .none)), allowsInherit: false, context: context
-                    )
-                }
-
-                DocumentSection("Pre-request script", isExpanded: isExpanded(.preRequestScript)) {
-                    QuietSummary(RequestText.length(ofScript: collection.preRequestScript))
-                } content: {
-                    CodeEditor(text: binding(\.preRequestScript, default: ""), language: .javascript, context: context)
-                }
-
-                DocumentSection("Post-response script", isExpanded: isExpanded(.postResponseScript)) {
-                    QuietSummary(RequestText.length(ofScript: collection.postResponseScript))
-                } content: {
-                    CodeEditor(text: binding(\.postResponseScript, default: ""), language: .javascript, context: context)
-                }
-
-                Caption("These scripts run for every request in this collection, before the request's own scripts.")
-                    .afterGutter()
             }
-            .onAppear {
-                guard !isSeeded else { return }
-                isSeeded = true
-                if !collection.preRequestScript.isEmpty { expanded.insert(.preRequestScript) }
-                if !collection.postResponseScript.isEmpty { expanded.insert(.postResponseScript) }
+
+            DocumentSection("Authorization", isExpanded: $expanded.contains(.authorization)) {
+                QuietSummary(AuthEditor.summary(of: node.auth))
+            } content: {
+                AuthEditor(auth: $node.auth, allowsInherit: allowsInherit, context: context)
             }
-        } else {
-            EmptyDetailView()
+
+            DocumentSection("Pre-request script", isExpanded: $expanded.contains(.preRequestScript)) {
+                QuietSummary(RequestText.length(ofScript: node.preRequestScript))
+            } content: {
+                CodeEditor(text: $node.preRequestScript, language: .javascript, context: context)
+            }
+
+            DocumentSection("Post-response script", isExpanded: $expanded.contains(.postResponseScript)) {
+                QuietSummary(RequestText.length(ofScript: node.postResponseScript))
+            } content: {
+                CodeEditor(text: $node.postResponseScript, language: .javascript, context: context)
+            }
+
+            Caption(scriptsCaption)
+                .afterGutter()
+        }
+        .onAppear {
+            guard !isSeeded else { return }
+            isSeeded = true
+            if !node.preRequestScript.isEmpty { expanded.insert(.preRequestScript) }
+            if !node.postResponseScript.isEmpty { expanded.insert(.postResponseScript) }
         }
     }
+}
 
-    private func isExpanded(_ part: PagePart) -> Binding<Bool> {
-        Binding(
-            get: { expanded.contains(part) },
-            set: { if $0 { expanded.insert(part) } else { expanded.remove(part) } }
-        )
-    }
-
-    /// Reads the current value from the model each time; `updateCollection` keeps the tree of items.
-    private func binding<Value>(_ keyPath: WritableKeyPath<Collection, Value>, default fallback: Value) -> Binding<Value> {
-        Binding(
-            get: { model.collection(id: collectionID)?[keyPath: keyPath] ?? fallback },
-            set: { value in
-                guard var current = model.collection(id: collectionID) else { return }
-                current[keyPath: keyPath] = value
-                model.updateCollection(current)
-            }
+extension ScriptedNodePage where Node == Collection {
+    init(collection: Collection, model: AppModel) {
+        let id = collection.id
+        let node = Binding(get: { model.collection(id: id) ?? collection }, set: { model.updateCollection($0) })
+        self.init(
+            node: node, variables: node.variables, nameLabel: "Collection name", allowsInherit: false,
+            scriptsCaption: "These scripts run for every request in this collection, before the request's own scripts.",
+            context: model.variableContext(collectionID: id)
         )
     }
 }
 
-// MARK: - Folder
-
-struct FolderPageView: View {
-    @Environment(AppModel.self) private var model
-    let folderID: UUID
-    @ViewState private var expanded: Set<PagePart> = [.authorization]
-    @ViewState private var isSeeded = false
-
-    var body: some View {
-        if let folder = model.folder(id: folderID) {
-            let context = model.variableContext(collectionID: model.workspace.collection(containing: folderID)?.id)
-            DocumentPage {
-                Group {
-                    NameHeadline(name: binding(\.name, default: ""), label: "Folder name")
-                    NotesField(notes: binding(\.notes, default: ""))
-                }
-                .afterGutter()
-
-                DocumentSection("Authorization", isExpanded: isExpanded(.authorization)) {
-                    QuietSummary(AuthEditor.summary(of: folder.auth))
-                } content: {
-                    AuthEditor(auth: binding(\.auth, default: AuthConfig()), allowsInherit: true, context: context)
-                }
-
-                DocumentSection("Pre-request script", isExpanded: isExpanded(.preRequestScript)) {
-                    QuietSummary(RequestText.length(ofScript: folder.preRequestScript))
-                } content: {
-                    CodeEditor(text: binding(\.preRequestScript, default: ""), language: .javascript, context: context)
-                }
-
-                DocumentSection("Post-response script", isExpanded: isExpanded(.postResponseScript)) {
-                    QuietSummary(RequestText.length(ofScript: folder.postResponseScript))
-                } content: {
-                    CodeEditor(text: binding(\.postResponseScript, default: ""), language: .javascript, context: context)
-                }
-
-                Caption("These scripts run for every request in this folder, after the collection's and before the request's own.")
-                    .afterGutter()
-            }
-            .onAppear {
-                guard !isSeeded else { return }
-                isSeeded = true
-                if !folder.preRequestScript.isEmpty { expanded.insert(.preRequestScript) }
-                if !folder.postResponseScript.isEmpty { expanded.insert(.postResponseScript) }
-            }
-        } else {
-            EmptyDetailView()
-        }
-    }
-
-    private func isExpanded(_ part: PagePart) -> Binding<Bool> {
-        Binding(
-            get: { expanded.contains(part) },
-            set: { if $0 { expanded.insert(part) } else { expanded.remove(part) } }
-        )
-    }
-
-    /// Reads the current value from the model each time; `updateFolder` keeps the folder's items.
-    private func binding<Value>(_ keyPath: WritableKeyPath<Folder, Value>, default fallback: Value) -> Binding<Value> {
-        Binding(
-            get: { model.folder(id: folderID)?[keyPath: keyPath] ?? fallback },
-            set: { value in
-                guard var current = model.folder(id: folderID) else { return }
-                current[keyPath: keyPath] = value
-                model.updateFolder(current)
-            }
+extension ScriptedNodePage where Node == Folder {
+    init(folder: Folder, model: AppModel) {
+        let id = folder.id
+        self.init(
+            node: Binding(get: { model.folder(id: id) ?? folder }, set: { model.updateFolder($0) }),
+            variables: nil, nameLabel: "Folder name", allowsInherit: true,
+            scriptsCaption: "These scripts run for every request in this folder, after the collection's and before the request's own.",
+            context: model.variableContext(collectionID: model.workspace.collection(containing: id)?.id)
         )
     }
 }

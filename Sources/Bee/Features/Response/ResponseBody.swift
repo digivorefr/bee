@@ -70,7 +70,7 @@ private final class ResponseBodyCache {
 
     func pretty(_ text: String) -> String {
         if let prettyText { return prettyText }
-        let fresh = JSONIndenter.pretty(text)
+        let fresh = JSONIndenter.indent(text, lenient: true) ?? text
         prettyText = fresh
         return fresh
     }

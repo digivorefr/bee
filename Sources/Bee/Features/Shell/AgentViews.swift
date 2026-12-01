@@ -44,8 +44,7 @@ struct AgentQuestionSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.inkSecondary.opacity(0.3)))
                 .accessibilityLabel("What the fork changes")
             }
-            HStack(spacing: Theme.Space.s) {
-                Spacer(minLength: 0)
+            DialogActions {
                 Button("Deny") { model.agents.resolve(question.id, .deny) }
                     .keyboardShortcut(.cancelAction)
                 if question.offersUntilQuit {
@@ -54,7 +53,6 @@ struct AgentQuestionSheet: View {
                 // No key answers yes: a sheet that comes up while the person types is not allowed by a Return.
                 Button("Allow") { model.agents.resolve(question.id, .once) }
             }
-            .buttonStyle(OutlineButtonStyle())
         }
         .padding(Theme.Layout.pageInset)
         .frame(width: 520)
@@ -88,22 +86,13 @@ struct AgentSettingsSection: View {
                             Text("No collection yet").foregroundStyle(Theme.inkSecondary)
                         }
                         ForEach(model.shownCollections) { collection in
-                            Toggle(collection.name, isOn: isOpen(collection.id))
+                            Toggle(collection.name, isOn: $model.settings.agentCollections.contains(collection.id))
                         }
                     }
                 }
-                LabeledContent("Relay") {
-                    VStack(alignment: .trailing, spacing: Theme.Space.s) {
-                        Text(AgentModel.relayPath)
-                            .font(Theme.mono(Theme.Size.caption))
-                            .foregroundStyle(Theme.inkSecondary)
-                            .lineLimit(3)
-                            .truncationMode(.middle)
-                            .multilineTextAlignment(.trailing)
-                            .textSelection(.enabled)
-                        Button("Copy Command for Claude Code") {
-                            model.copy("claude mcp add bee -- \"\(AgentModel.relayPath)\"")
-                        }
+                PathValueRow("Relay", path: AgentModel.relayPath, lineLimit: 3) {
+                    Button("Copy Command for Claude Code") {
+                        model.copy("claude mcp add bee -- \"\(AgentModel.relayPath)\"")
                     }
                 }
                 if !model.settings.agentPrograms.isEmpty {
@@ -129,18 +118,5 @@ struct AgentSettingsSection: View {
                 }
             }
         }
-    }
-
-    private func isOpen(_ id: UUID) -> Binding<Bool> {
-        Binding(
-            get: { model.settings.agentCollections.contains(id) },
-            set: { open in
-                if open {
-                    if !model.settings.agentCollections.contains(id) { model.settings.agentCollections.append(id) }
-                } else {
-                    model.settings.agentCollections.removeAll { $0 == id }
-                }
-            }
-        )
     }
 }

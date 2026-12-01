@@ -17,13 +17,13 @@ struct UpdateView: View {
                 headline("Bee is up to date")
                 words("Version \(installed) is the latest.")
                 Spacer(minLength: 0)
-                actions { Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+                DialogActions { Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
             case .available(let release):
                 available(release, updates: updates)
             case .installing(_, let step):
                 busy(step.description)
                 if step == .downloading {
-                    actions { Button("Cancel") { updates.cancelInstall() }.keyboardShortcut(.cancelAction) }
+                    DialogActions { Button("Cancel") { updates.cancelInstall() }.keyboardShortcut(.cancelAction) }
                 }
             case .installed(let release):
                 headline("Bee \(release.version.description) is in place")
@@ -66,7 +66,7 @@ struct UpdateView: View {
         } else {
             caption("Bee restarts once the update is in place. macOS may then ask once to let the new version read its key in your Keychain.")
         }
-        actions {
+        DialogActions {
             Button("Not Now") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             if blocker == nil {
@@ -91,7 +91,7 @@ struct UpdateView: View {
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
         Spacer(minLength: 0)
-        actions {
+        DialogActions {
             Button("Close") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             if let page = release?.pageURL ?? UpdateSource.downloadPage {
@@ -139,14 +139,6 @@ struct UpdateView: View {
             .font(Theme.text(Theme.Size.caption))
             .foregroundStyle(Theme.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func actions<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
-        HStack(spacing: Theme.Space.s) {
-            Spacer(minLength: 0)
-            buttons()
-        }
-        .buttonStyle(OutlineButtonStyle())
     }
 
     /// The release notes as groups of changes, without the part that says how to install by hand.

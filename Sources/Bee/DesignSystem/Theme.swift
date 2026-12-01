@@ -39,6 +39,8 @@ enum Theme {
 
     enum Opacity {
         static let disabled: Double = 0.4
+        /// A row that is turned off.
+        static let faded: Double = 0.45
     }
 
     // MARK: Type — two voices, three sizes
@@ -151,6 +153,8 @@ enum Theme {
         static let forkRule: CGFloat = 3
         /// Minimum height of a button.
         static let controlHeight: CGFloat = 28
+        /// A row of a name/value table.
+        static let tableRow: CGFloat = Space.xl + Space.xs
         /// Text above this many UTF-16 units is shown without syntax colors.
         static let highlightLimit = 400_000
         /// Below this detail width the response stacks under the request.

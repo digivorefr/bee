@@ -7,12 +7,8 @@ import SwiftUI
 // MARK: - Metrics
 
 enum RequestMetrics {
-    /// Height of a table row.
-    static let rowHeight = Theme.Space.xl + Theme.Space.xs
     /// Width of the Name column of a table and of a form label column.
     static let nameWidth = Theme.Space.xxl * 5
-    /// How much a disabled row fades.
-    static let disabledOpacity = 0.45
 }
 
 // MARK: - Pop-up
@@ -59,7 +55,7 @@ struct RequestPopUp<Value: Hashable>: View {
     }
 
     private var menu: some View {
-        Menu {
+        QuietMenu(hugsLabel: !isStretched) {
             Picker(label, selection: $selection) {
                 ForEach(options) { option in
                     Text(option.title).tag(option.value)
@@ -83,10 +79,6 @@ struct RequestPopUp<Value: Hashable>: View {
             .frame(maxWidth: isStretched ? .infinity : nil, maxHeight: isStretched ? .infinity : nil)
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize(horizontal: !isStretched, vertical: !isStretched)
     }
 }
 
@@ -102,57 +94,6 @@ struct RequestChipButtonStyle: ButtonStyle {
             .padding(.vertical, Theme.Space.xs)
             .background(configuration.isPressed ? Theme.rowHover : Theme.tokenGround, in: Capsule())
             .contentShape(Capsule())
-    }
-}
-
-/// An icon-only quiet control with its accessibility label and tooltip.
-struct RequestGlyphButton: View {
-    private let systemName: String
-    private let label: String
-    private let action: () -> Void
-
-    init(_ systemName: String, label: String, action: @escaping () -> Void) {
-        self.systemName = systemName
-        self.label = label
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(Theme.text(Theme.Size.caption))
-                .frame(width: Theme.Layout.gutter, height: Theme.Layout.gutter)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(QuietButtonStyle())
-        .accessibilityLabel(label)
-        .help(label)
-    }
-}
-
-/// A quiet menu whose label is plain words.
-struct RequestQuietMenu<Items: View>: View {
-    private let title: String
-    private let items: Items
-
-    init(_ title: String, @ViewBuilder items: () -> Items) {
-        self.title = title
-        self.items = items()
-    }
-
-    var body: some View {
-        Menu {
-            items
-        } label: {
-            Text(title)
-                .font(Theme.text())
-                .foregroundStyle(Theme.inkSecondary)
-                .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
     }
 }
 

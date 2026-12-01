@@ -90,11 +90,9 @@ struct ForkMergeSheet: View {
                 Text("This fork is no longer there.")
                     .font(Theme.text())
                     .foregroundStyle(Theme.inkSecondary)
-                HStack {
-                    Spacer()
+                DialogActions {
                     Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(OutlineButtonStyle())
             }
         }
         .padding(Theme.Layout.pageInset)
@@ -130,8 +128,7 @@ struct ForkMergeSheet: View {
             }
             .frame(maxHeight: 360)
         }
-        HStack(spacing: Theme.Space.s) {
-            Spacer(minLength: 0)
+        DialogActions {
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button("Merge") {
@@ -141,7 +138,6 @@ struct ForkMergeSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(comparison.differing.isEmpty || model.isVaultLocked)
         }
-        .buttonStyle(OutlineButtonStyle())
     }
 
     @ViewBuilder
@@ -154,7 +150,7 @@ struct ForkMergeSheet: View {
                 Text("The original changed this part too since the fork was made.")
                     .font(Theme.text(Theme.Size.caption))
                     .foregroundStyle(Theme.warning)
-                Picker("\(part.title): which one to keep", selection: choice(for: part)) {
+                Picker("\(part.title): which one to keep", selection: $keepsOriginal.contains(part)) {
                     Text("Take the fork’s").tag(false)
                     Text("Keep the original’s").tag(true)
                 }
@@ -192,15 +188,6 @@ struct ForkMergeSheet: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(side), \(isKept ? "kept" : "replaced"): \(line)")
-    }
-
-    private func choice(for part: RequestPart) -> Binding<Bool> {
-        Binding(
-            get: { keepsOriginal.contains(part) },
-            set: { keeps in
-                if keeps { keepsOriginal.insert(part) } else { keepsOriginal.remove(part) }
-            }
-        )
     }
 }
 

@@ -153,7 +153,7 @@ struct RequestLineView: View {
     }
 
     private var moreMenu: some View {
-        Menu {
+        QuietMenu {
             Button("Copy as cURL") { model.copy(model.curlCommand(for: session)) }
             Button("Duplicate") { model.duplicateRequest(session.id) }
             if let fork = model.fork(id: session.id) {
@@ -181,10 +181,6 @@ struct RequestLineView: View {
                 .frame(width: Theme.Space.xl, height: Theme.Space.xl)
                 .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .accessibilityLabel("More actions")
         .help("More actions")
     }

@@ -241,11 +241,7 @@ struct SidebarView: View {
                 shell.toggle(folder.id)
             },
             landing: shell.mark(of: folder.id),
-            rename: { name in
-                guard var current = model.folder(id: folder.id) else { return }
-                current.name = name
-                model.updateFolder(current)
-            },
+            rename: { model.renameFolder(folder.id, to: $0) },
             drop: nodeDrop(over: folder.id, as: .folder(collection: collectionID), collection: collectionID, folder: folder.id)
         )
         .tag(selection)
@@ -263,90 +259,98 @@ struct SidebarView: View {
 
     private func collectionRow(_ collection: Collection) -> some View {
         let selection = SidebarSelection.collection(collection.id)
-        return SidebarRow(
-            selection: selection, name: collection.name, depth: 0,
-            kind: .container(glyph: "hexagon", isExpanded: shell.isCollectionExpanded(collection.id)) {
-                shell.toggle(collection.id)
+        return orderedRow(
+            .collections,
+            row: SidebarRow(
+                selection: selection, name: collection.name, depth: 0,
+                kind: .container(glyph: "hexagon", isExpanded: shell.isCollectionExpanded(collection.id)) {
+                    shell.toggle(collection.id)
+                },
+                isLifted: isLifted(collection.id),
+                landing: shell.mark(of: collection.id),
+                rename: { model.renameCollection(collection.id, to: $0) },
+                requestOrder: requestOrder(of: collection.id)
+            ),
+            id: collection.id, order: model.shownCollections.map(\.id),
+            drop: { drop($0, onCollection: collection.id, folder: nil) },
+            hover: { isOver in
+                if shell.picked?.list == .nodes {
+                    shell.hoverNode(over: collection.id, at: isOver ? 0.5 : nil, as: .collection, in: model)
+                } else {
+                    shell.hover(
+                        .collections, over: collection.id, isOver: isOver, order: model.shownCollections.map(\.id),
+                        lastRow: { Self.lastRow(of: $0, model: model) }
+                    )
+                }
             },
-            isLifted: shell.landing != nil && shell.picked?.id == collection.id,
-            landing: shell.mark(of: collection.id),
-            rename: { name in
-                guard var current = model.collection(id: collection.id) else { return }
-                current.name = name
-                model.updateCollection(current)
-            },
-            requestOrder: requestOrder(of: collection.id)
-        )
-        .tag(selection)
-        // `draggable`, not `onDrag`: SwiftUI calls an `onDrag` for the first drag of a row only. What it
-        // drags is asked for as the drag begins, which tells the shell what was picked up.
-        .draggable(shell.picking(.collections, collection.id, as: SidebarDrag.payload(collection: collection.id)))
-        .dropDestination(for: String.self) { items, _ in
-            drop(items, onCollection: collection.id, folder: nil)
-        } isTargeted: { isOver in
-            if shell.picked?.list == .nodes {
-                shell.hoverNode(over: collection.id, at: isOver ? 0.5 : nil, as: .collection, in: model)
-            } else {
-                shell.hover(
-                    .collections, over: collection.id, isOver: isOver, order: model.shownCollections.map(\.id),
-                    lastRow: { Self.lastRow(of: $0, model: model) }
-                )
-            }
-        }
-        .contextMenu {
+            move: { model.moveCollection(collection.id, by: $0) },
+            delete: { ShellActions.deleteCollection(collection, model: model) }
+        ) {
             Button("New request") { ShellActions.newRequest(model, inCollection: collection.id, folder: nil) }
             Button("New folder") { ShellActions.newFolder(model, inCollection: collection.id, parent: nil) }
             Divider()
             Button("Rename") { beginRename(selection, name: collection.name) }
             Button("Export…") { ShellActions.exportCollection(collection.id, model: model) }
             Menu("Sort Requests") { OrderPicker(order: requestOrder(of: collection.id)) }
-            Divider()
-            let shown = model.shownCollections.map(\.id)
-            moveButtons(isFirst: shown.first == collection.id, isLast: shown.last == collection.id) {
-                model.moveCollection(collection.id, by: $0)
-            }
-            Divider()
-            Button("Delete", role: .destructive) { ShellActions.deleteCollection(collection, model: model) }
         }
     }
 
     private func environmentRow(_ environment: BeeCore.Environment) -> some View {
         let selection = SidebarSelection.environment(environment.id)
         let isActive = model.workspace.activeEnvironmentID == environment.id
-        return SidebarRow(
-            selection: selection, name: environment.name, depth: 0, kind: .leaf(glyph: "globe"),
-            isActive: isActive, isLifted: shell.landing != nil && shell.picked?.id == environment.id,
-            landing: shell.mark(of: environment.id),
-            rename: { name in
-                guard var current = model.environment(id: environment.id) else { return }
-                current.name = name
-                model.updateEnvironment(current)
-            }
-        )
-        .tag(selection)
-        .draggable(shell.picking(.environments, environment.id, as: SidebarDrag.payload(environment: environment.id)))
-        .dropDestination(for: String.self) { items, _ in
-            dropEnvironment(items, on: environment.id)
-        } isTargeted: { isOver in
-            shell.hover(.environments, over: environment.id, isOver: isOver, order: model.shownEnvironments.map(\.id))
-        }
-        .contextMenu {
+        return orderedRow(
+            .environments,
+            row: SidebarRow(
+                selection: selection, name: environment.name, depth: 0, kind: .leaf(glyph: "globe"),
+                isActive: isActive, isLifted: isLifted(environment.id),
+                landing: shell.mark(of: environment.id),
+                rename: { model.renameEnvironment(environment.id, to: $0) }
+            ),
+            id: environment.id, order: model.shownEnvironments.map(\.id),
+            drop: { dropEnvironment($0, on: environment.id) },
+            hover: { isOver in
+                shell.hover(.environments, over: environment.id, isOver: isOver, order: model.shownEnvironments.map(\.id))
+            },
+            move: { model.moveEnvironment(environment.id, by: $0) },
+            delete: { ShellActions.deleteEnvironment(environment) }
+        ) {
             Button("Make active") { model.setActiveEnvironment(environment.id) }
                 .disabled(isActive)
             Divider()
             Button("Rename") { beginRename(selection, name: environment.name) }
             Button("Duplicate") { model.duplicateEnvironment(environment.id) }
             Button("Export…") { ShellActions.exportEnvironment(environment.id, model: model) }
-            Divider()
-            let shown = model.shownEnvironments.map(\.id)
-            moveButtons(isFirst: shown.first == environment.id, isLast: shown.last == environment.id) {
-                model.moveEnvironment(environment.id, by: $0)
-            }
-            Divider()
-            Button("Delete", role: .destructive) {
-                shell.pendingDelete = .environment(id: environment.id, name: environment.name)
-            }
         }
+    }
+
+    /// A collection or an environment: a row of a list the person orders by dragging one row onto another, or
+    /// with the Move items that end its menu, before Delete. `order` is the list as shown.
+    private func orderedRow<Items: View>(
+        _ list: ShellState.Picked.List, row: SidebarRow, id: UUID, order: [UUID],
+        drop: @escaping ([String]) -> Bool, hover: @escaping (Bool) -> Void,
+        move: @escaping (Int) -> Void, delete: @escaping () -> Void,
+        @ViewBuilder items: () -> Items
+    ) -> some View {
+        let payload = list == .collections ? SidebarDrag.payload(collection: id) : SidebarDrag.payload(environment: id)
+        let menuItems = items()
+        return row
+            .tag(row.selection)
+            // `draggable`, not `onDrag`: SwiftUI calls an `onDrag` for the first drag of a row only. What it
+            // drags is asked for as the drag begins, which tells the shell what was picked up.
+            .draggable(shell.picking(list, id, as: payload))
+            .dropDestination(for: String.self) { items, _ in drop(items) } isTargeted: { hover($0) }
+            .contextMenu {
+                menuItems
+                Divider()
+                moveButtons(isFirst: order.first == id, isLast: order.last == id, move: move)
+                Divider()
+                Button("Delete", role: .destructive, action: delete)
+            }
+    }
+
+    /// True for the collection or environment being dragged over the list: it waits, faded, to move.
+    private func isLifted(_ id: UUID) -> Bool {
+        shell.landing != nil && shell.picked?.id == id
     }
 
     private func requestOrder(of collectionID: UUID) -> Binding<ListOrder> {
@@ -432,9 +436,7 @@ struct SidebarView: View {
     @discardableResult
     private func dropEnvironment(_ items: [String], on target: UUID) -> Bool {
         if let dragged = items.lazy.compactMap(SidebarDrag.environmentID(from:)).first {
-            // Without a pick-up seen (none was seen to start), it takes the target's place all the same.
-            let move = { (id: UUID) in model.moveEnvironment(id, toPlaceOf: target) }
-            if !shell.drop(.environments, move: move) { move(dragged) }
+            shell.drop(.environments, dragged: dragged) { model.moveEnvironment($0, toPlaceOf: target) }
             return true
         }
         let files = items.compactMap(SidebarDrag.fileURL(from:))
@@ -448,8 +450,7 @@ struct SidebarView: View {
         var handled = false
         for item in items {
             if let dragged = SidebarDrag.collectionID(from: item) {
-                let move = { (id: UUID) in model.moveCollection(id, toPlaceOf: collectionID) }
-                if !shell.drop(.collections, move: move) { move(dragged) }
+                shell.drop(.collections, dragged: dragged) { model.moveCollection($0, toPlaceOf: collectionID) }
                 return true
             }
             if let nodeID = SidebarDrag.nodeID(from: item) {
@@ -460,10 +461,7 @@ struct SidebarView: View {
                 handled = ShellActions.importFiles([url], model: model) || handled
             }
         }
-        if handled {
-            shell.expandCollection(collectionID)
-            if let folderID { shell.expandFolder(folderID) }
-        }
+        if handled { shell.expand(collection: collectionID, folder: folderID) }
         return handled
     }
 }
@@ -644,7 +642,7 @@ private struct OrderMenu: View {
     let holdsFolders: Bool
 
     var body: some View {
-        Menu {
+        QuietMenu(isHoverable: true) {
             OrderPicker(order: $order)
         } label: {
             Group {
@@ -658,10 +656,6 @@ private struct OrderMenu: View {
             .font(Theme.text(Theme.Size.caption, weight: .medium))
             .frame(minWidth: Theme.Space.xl, minHeight: Theme.Space.l)
         }
-        .menuStyle(.button)
-        .buttonStyle(QuietButtonStyle())
-        .menuIndicator(.hidden)
-        .fixedSize()
         .help("Order of the \(subject): \(described)")
         .accessibilityLabel("Order of the \(subject)")
         .accessibilityValue(described)

@@ -958,8 +958,20 @@ final class AppModel {
         }
     }
 
+    func renameCollection(_ collectionID: UUID, to name: String) {
+        guard var collection = collection(id: collectionID) else { return }
+        collection.name = name
+        updateCollection(collection)
+    }
+
     func folder(id: UUID) -> Folder? {
         workspace.collection(containing: id)?.folder(id: id)
+    }
+
+    func renameFolder(_ folderID: UUID, to name: String) {
+        guard var folder = folder(id: folderID) else { return }
+        folder.name = name
+        updateFolder(folder)
     }
 
     /// Replaces a folder's own fields; its items are kept from the workspace.
@@ -1125,6 +1137,12 @@ final class AppModel {
             )
             workspace.environments[index] = updated
         }
+    }
+
+    func renameEnvironment(_ environmentID: UUID, to name: String) {
+        guard var environment = workspace.environments.first(where: { $0.id == environmentID }) else { return }
+        environment.name = name
+        updateEnvironment(environment)
     }
 
     func duplicateEnvironment(_ environmentID: UUID) {

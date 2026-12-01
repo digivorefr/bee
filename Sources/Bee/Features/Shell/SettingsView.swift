@@ -30,17 +30,10 @@ struct SettingsView: View {
         @Bindable var model = model
         return Form {
             Section("Requests") {
-                LabeledContent("Timeout") {
-                    HStack(spacing: Theme.Space.s) {
-                        TextField("Timeout", value: timeout, format: .number.precision(.fractionLength(0...1)))
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: Theme.Space.xxl * 2)
-                        Text("seconds").foregroundStyle(Theme.inkSecondary)
-                        Stepper("Timeout", value: timeout, in: Self.timeoutRange, step: 5)
-                            .labelsHidden()
-                    }
-                }
+                NumberStepperRow(
+                    "Timeout", value: $model.settings.timeout, unit: "seconds", fieldLabel: "Timeout",
+                    range: Self.timeoutRange, step: 5, format: .number.precision(.fractionLength(0...1))
+                )
                 Toggle("Follow redirects", isOn: $model.settings.followRedirects)
                 Toggle("Verify TLS certificates", isOn: $model.settings.verifyTLS)
             }
@@ -54,35 +47,17 @@ struct SettingsView: View {
             }
 
             Section("History") {
-                LabeledContent("Keep the last") {
-                    HStack(spacing: Theme.Space.s) {
-                        TextField("Requests kept in history", value: historyLimit, format: .number)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: Theme.Space.xxl * 2)
-                        Text("requests").foregroundStyle(Theme.inkSecondary)
-                        Stepper("Requests kept in history", value: historyLimit, in: Self.historyRange, step: 50)
-                            .labelsHidden()
-                    }
-                }
+                NumberStepperRow(
+                    "Keep the last", value: $model.settings.historyLimit, unit: "requests",
+                    fieldLabel: "Requests kept in history", range: Self.historyRange, step: 50, format: .number
+                )
             }
 
             Section("Collections") {
-                LabeledContent("Folder") {
-                    VStack(alignment: .trailing, spacing: Theme.Space.s) {
-                        Text((model.collectionsFolderURL.path as NSString).abbreviatingWithTildeInPath)
-                            .font(Theme.mono(Theme.Size.caption))
-                            .foregroundStyle(Theme.inkSecondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .multilineTextAlignment(.trailing)
-                            .textSelection(.enabled)
-                        HStack(spacing: Theme.Space.s) {
-                            Button("Choose…") { chooseCollectionsFolder() }
-                            Button("Show in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([model.collectionsFolderURL])
-                            }
-                        }
+                PathValueRow("Folder", path: (model.collectionsFolderURL.path as NSString).abbreviatingWithTildeInPath) {
+                    Button("Choose…") { chooseCollectionsFolder() }
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([model.collectionsFolderURL])
                     }
                 }
                 Text("Each collection has a file there, in Postman's format, kept up to date: send it as it is, or drop a file in to see its collection. Secrets and the values of variables are never written in it. A new folder is used the next time Bee opens.")
@@ -131,18 +106,9 @@ struct SettingsView: View {
     }
 
     private var dataFolderRow: some View {
-        LabeledContent("Data folder") {
-            VStack(alignment: .trailing, spacing: Theme.Space.s) {
-                Text(dataFolderPath)
-                    .font(Theme.mono(Theme.Size.caption))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .multilineTextAlignment(.trailing)
-                    .textSelection(.enabled)
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([model.environment.dataDirectory])
-                }
+        PathValueRow("Data folder", path: dataFolderPath) {
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([model.environment.dataDirectory])
             }
         }
     }
@@ -156,20 +122,6 @@ struct SettingsView: View {
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         model.settings.collectionsFolder = url.path
-    }
-
-    private var timeout: Binding<TimeInterval> {
-        Binding(
-            get: { model.settings.timeout },
-            set: { model.settings.timeout = min(max($0, Self.timeoutRange.lowerBound), Self.timeoutRange.upperBound) }
-        )
-    }
-
-    private var historyLimit: Binding<Int> {
-        Binding(
-            get: { model.settings.historyLimit },
-            set: { model.settings.historyLimit = min(max($0, Self.historyRange.lowerBound), Self.historyRange.upperBound) }
-        )
     }
 
     private var vaultDescription: String {
@@ -186,5 +138,80 @@ struct SettingsView: View {
 
     private var dataFolderPath: String {
         (model.environment.dataDirectory.path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+// MARK: - Rows
+
+/// A number in a settings row, typed or stepped, kept within its range, its unit after it.
+struct NumberStepperRow<Value: Strideable, Format: ParseableFormatStyle>: View
+    where Format.FormatInput == Value, Format.FormatOutput == String {
+    private let title: String
+    @Binding private var value: Value
+    private let unit: String
+    /// The name of the number itself, for accessibility.
+    private let fieldLabel: String
+    private let range: ClosedRange<Value>
+    private let step: Value.Stride
+    private let format: Format
+
+    init(
+        _ title: String, value: Binding<Value>, unit: String, fieldLabel: String,
+        range: ClosedRange<Value>, step: Value.Stride, format: Format
+    ) {
+        self.title = title
+        _value = value
+        self.unit = unit
+        self.fieldLabel = fieldLabel
+        self.range = range
+        self.step = step
+        self.format = format
+    }
+
+    var body: some View {
+        let clamped = Binding(get: { value }, set: { value = min(max($0, range.lowerBound), range.upperBound) })
+        LabeledContent(title) {
+            HStack(spacing: Theme.Space.s) {
+                TextField(fieldLabel, value: clamped, format: format)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: Theme.Space.xxl * 2)
+                Text(unit).foregroundStyle(Theme.inkSecondary)
+                Stepper(fieldLabel, value: clamped, in: range, step: step)
+                    .labelsHidden()
+            }
+        }
+    }
+}
+
+/// A path in a settings row: in the wire voice, shortened in its middle, selectable, the buttons that act on it under it.
+struct PathValueRow<Buttons: View>: View {
+    private let title: String
+    private let path: String
+    private let lineLimit: Int
+    private let buttons: Buttons
+
+    init(_ title: String, path: String, lineLimit: Int = 2, @ViewBuilder buttons: () -> Buttons) {
+        self.title = title
+        self.path = path
+        self.lineLimit = lineLimit
+        self.buttons = buttons()
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            VStack(alignment: .trailing, spacing: Theme.Space.s) {
+                Text(path)
+                    .font(Theme.mono(Theme.Size.caption))
+                    .foregroundStyle(Theme.inkSecondary)
+                    .lineLimit(lineLimit)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                HStack(spacing: Theme.Space.s) {
+                    buttons
+                }
+            }
+        }
     }
 }
