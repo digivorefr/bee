@@ -12,6 +12,20 @@ public struct HeaderEntry: Hashable, Sendable, Codable {
     }
 }
 
+public extension [HeaderEntry] {
+    /// First value of the header with the given name, case-insensitively.
+    func value(of name: String) -> String? {
+        first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+
+    /// The media type of `Content-Type` without its parameters, lowercased, e.g. "application/json".
+    var mimeType: String? {
+        value(of: "Content-Type")?
+            .split(separator: ";").first
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+    }
+}
+
 public enum ResolvedBody: Hashable, Sendable {
     case none
     case data(Data)
@@ -108,16 +122,10 @@ public struct HTTPResponse: Hashable, Sendable {
     public var size: Int { body.count }
 
     /// First header value with the given name, case-insensitively.
-    public func header(_ name: String) -> String? {
-        headers.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
-    }
+    public func header(_ name: String) -> String? { headers.value(of: name) }
 
     /// Media type without parameters, lowercased, e.g. "application/json".
-    public var mimeType: String? {
-        header("Content-Type")?
-            .split(separator: ";").first
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-    }
+    public var mimeType: String? { headers.mimeType }
 
     public var isJSON: Bool {
         guard let mimeType else { return false }

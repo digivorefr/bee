@@ -158,6 +158,9 @@ public enum TemplateEngine {
         return (output, shown)
     }
 
+    /// The names of the built-in variables, each written `{{$name}}`.
+    public static let dynamicNames = ["$uuid", "$guid", "$randomUUID", "$timestamp", "$isoTimestamp", "$randomInt"]
+
     /// The value of a dynamic variable, evaluated afresh at each call; `nil` for an unknown name.
     private static func dynamicValue(_ name: String) -> String? {
         switch name {

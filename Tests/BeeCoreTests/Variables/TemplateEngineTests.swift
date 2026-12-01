@@ -286,4 +286,11 @@ import Testing
         let result = TemplateEngine.render("{{$uuid}}", in: context(["$uuid": "fixed"]))
         #expect(result.text != "fixed")
     }
+
+    @Test(arguments: TemplateEngine.dynamicNames)
+    func everyBuiltInNameHasAValue(_ name: String) {
+        let result = TemplateEngine.render("{{\(name)}}", in: context([:]))
+        #expect(!result.text.isEmpty)
+        #expect(result.unresolved.isEmpty)
+    }
 }

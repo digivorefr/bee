@@ -5,7 +5,7 @@ import Foundation
 /// `{{placeholders}}` are opaque: a `?`, `#`, `&` or `=` inside one is never a delimiter.
 public enum URLTemplate {
     /// Shown in place of a secret row's value.
-    public static let mask = "••••••"
+    public static let mask = Redactor.mask
 
     /// Splits a full address typed by a person into the base and its query rows (`?a=1&b={{x}}`).
     /// The fragment (`#…`) stays on the base. Segments without a key are dropped; a key without `=` gets an empty value.

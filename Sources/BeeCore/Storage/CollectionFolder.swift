@@ -352,7 +352,7 @@ public actor CollectionFolder {
     }
 
     /// `Name.json`, without what a file name cannot hold.
-    static func fileName(for name: String) -> String {
+    public static func fileName(for name: String) -> String {
         let cleaned = name
             .components(separatedBy: CharacterSet(charactersIn: "/:\\\0").union(.newlines))
             .joined(separator: "-")
