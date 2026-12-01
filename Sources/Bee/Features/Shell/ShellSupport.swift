@@ -23,6 +23,8 @@ enum ShellMetrics {
     static let rowGap: CGFloat = Theme.Space.xs + 2
     static let variableNameColumn: CGFloat = 220
     static let settingsWidth: CGFloat = 460
+    /// The measure of the text that says the data is locked.
+    static let lockedTextWidth: CGFloat = 420
     static let pageMaxWidth: CGFloat = 860
     static let noticeLifetime: Duration = .seconds(5)
 }

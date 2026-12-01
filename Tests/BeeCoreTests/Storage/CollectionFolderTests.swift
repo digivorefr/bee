@@ -390,4 +390,58 @@ CollectionFolder(folder: directory.url.appendingPathComponent("Shared"), stateFi
         try await folder.write([collection])
         #expect(names(in: directory) == ["API.json"])
     }
+
+    @Test func aFilePutBackAsBeeLeftItAfterBeingUnreadableIsWrittenAgain() async throws {
+        let directory = try TemporaryDirectory()
+        let folder = makeFolder(directory)
+        var collection = Self.collection()
+        try await folder.write([collection])
+        let file = directory.url.appendingPathComponent("Shared/API.json")
+        let asBeeLeftIt = try Data(contentsOf: file)
+        // A merge leaves conflict markers, then is aborted: the file is as Bee left it.
+        try Data("<<<<<<< HEAD\n{".utf8).write(to: file)
+        #expect(await folder.read(into: [collection]).warnings.count == 1)
+        try asBeeLeftIt.write(to: file)
+        #expect(await folder.read(into: [collection]).warnings.isEmpty)
+        collection.notes = "Written once the merge was aborted"
+        try await folder.write([collection])
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("Written once the merge was aborted"))
+    }
+
+    @Test func theFileOfACollectionWhoseDataDoesNotOpenIsLeftAlone() async throws {
+        let directory = try TemporaryDirectory()
+        let collection = Self.collection()
+        try await makeFolder(directory).write([collection])
+        let file = directory.url.appendingPathComponent("Shared/API.json")
+        let before = try Data(contentsOf: file)
+        // Bee starts again and the collection's own data does not open: its file does not take its place.
+        let folder = makeFolder(directory)
+        let reading = await folder.read(into: [], withheld: [collection.id])
+        #expect(reading.collections.isEmpty)
+        #expect(!reading.changed)
+        try await folder.write([])
+        #expect(try Data(contentsOf: file) == before)
+        #expect(await folder.read(into: []).collections.map(\.id) == [collection.id])
+    }
+
+    @Test func aRequestMovedFromOneFileToAnotherKeepsItsIdentifier() async throws {
+        let directory = try TemporaryDirectory()
+        let folder = makeFolder(directory)
+        let moved = RequestItem(name: "Moved", url: "https://api.example.com/moved")
+        let source = Collection(name: "A", items: [.request(moved), .request(RequestItem(name: "Stays", url: "https://a.example.com"))])
+        let target = Collection(name: "B", items: [.request(RequestItem(name: "Other", url: "https://b.example.com"))])
+        try await folder.write([source, target])
+        // Someone moves the request from A to B: both files change at once.
+        var lighter = source
+        lighter.items.removeFirst()
+        var heavier = target
+        heavier.items.append(.request(moved))
+        for (collection, name) in [(lighter, "A.json"), (heavier, "B.json")] {
+            let url = directory.url.appendingPathComponent("Shared/\(name)")
+            try CollectionFile.data(for: collection, previous: try Data(contentsOf: url)).write(to: url)
+        }
+        let reading = await folder.read(into: [source, target])
+        #expect(reading.collections.first { $0.id == target.id }?.request(id: moved.id)?.name == "Moved")
+        #expect(reading.collections.first { $0.id == source.id }?.request(id: moved.id) == nil)
+    }
 }

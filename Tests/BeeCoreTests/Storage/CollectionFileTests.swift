@@ -22,7 +22,7 @@ import Testing
         let ping = RequestItem(name: "Ping", url: "{{baseUrl}}/ping")
         let folder = Folder(
             name: "Auth", items: [.request(login)],
-            auth: AuthConfig(kind: .basic, basicUsername: "bee", basicPassword: SecretField(value: "sk-basic")),
+            auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "bee"), basicPassword: SecretField(value: "sk-basic")),
             preRequestScript: "console.log('folder')", notes: "Folder notes"
         )
         return Collection(
@@ -81,7 +81,9 @@ import Testing
         #expect(read.variables[1].isSecret)
         #expect(read.auth.kind == .apiKey)
         #expect(read.auth.apiKeyLocation == .query)
-        #expect(read.folder(id: collection.items[0].id)?.auth.basicUsername == "bee")
+        // The username of Basic is a credential like the password: the file says Basic, never who.
+        #expect(read.folder(id: collection.items[0].id)?.auth.kind == .basic)
+        #expect(read.folder(id: collection.items[0].id)?.auth.basicUsername.value == "")
         #expect(login.method == .post)
         #expect(login.url == original.url)
         #expect(login.pathVariables.map(\.value) == ["42"])
@@ -495,5 +497,40 @@ import Testing
     @Test func whatIsNotACollectionIsRefused() {
         #expect(throws: ImportError.self) { try CollectionFile.read(Data("not json".utf8)) }
         #expect(throws: ImportError.self) { try CollectionFile.read(Data("{\"values\": [], \"name\": \"env\"}".utf8)) }
+    }
+
+    @Test func aFolderThatSendsNoAuthorizationSaysSoInItsFile() throws {
+        var collection = Collection(name: "API", items: [.folder(Folder(name: "Public", items: []))], auth: AuthConfig(kind: .bearer))
+        let folderID = collection.items[0].id
+        let first = try CollectionFile.data(for: collection, previous: nil)
+        #expect(try CollectionFile.read(first).folder(id: folderID)?.auth.kind == .inherit)
+        // Turned to "No auth": a folder that sends none does not inherit the collection's.
+        collection.items = [.folder(Folder(id: folderID, name: "Public", items: [], auth: AuthConfig(kind: .none)))]
+        let second = try CollectionFile.data(for: collection, previous: first)
+        #expect(try CollectionFile.read(second).folder(id: folderID)?.auth.kind == AuthKind.none)
+    }
+
+    @Test func aFormFieldKeepsWhatTheFileSaidOfIt() throws {
+        let fieldID = UUID()
+        var request = RequestItem(name: "Upload", method: .post, url: "https://api.example.com/upload")
+        request.body = RequestBody(mode: .formData, formData: [
+            FormField(id: fieldID, key: "note", kind: .text, value: "hello"),
+            FormField(key: "files", kind: .file, value: "/tmp/a.txt"),
+        ])
+        let collection = Collection(name: "API", items: [.request(request)])
+        // Another tool wrote a description and a second file Bee does not model.
+        let written = try String(decoding: CollectionFile.data(for: collection, previous: nil), as: UTF8.self)
+            .replacingOccurrences(of: "\"key\" : \"note\"", with: "\"key\" : \"note\", \"description\" : \"What it says\"")
+            .replacingOccurrences(of: "\"src\" : \"/tmp/a.txt\"", with: "\"src\" : [\"/tmp/a.txt\", \"/tmp/b.txt\"]")
+        #expect(written.contains("What it says") && written.contains("b.txt"))
+        var changed = request
+        changed.body.formData[0].isEnabled = false
+        let rewritten = try String(
+            decoding: CollectionFile.data(for: Collection(id: collection.id, name: "API", items: [.request(changed)]), previous: Data(written.utf8)),
+            as: UTF8.self
+        )
+        #expect(rewritten.contains("What it says"))
+        #expect(rewritten.contains("b.txt"))
+        #expect(rewritten.contains("\"disabled\" : true"))
     }
 }

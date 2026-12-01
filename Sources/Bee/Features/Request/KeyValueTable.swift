@@ -288,7 +288,7 @@ enum RequestSealing {
             isSecret.wrappedValue = true
             return
         }
-        if value.isEmpty || RequestText.isPlaceholderOnly(value) {
+        if value.isEmpty || TemplateEngine.isPlaceholderOnly(value) {
             isSecret.wrappedValue = false
             return
         }

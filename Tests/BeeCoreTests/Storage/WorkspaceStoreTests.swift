@@ -16,7 +16,7 @@ private final class ReadOnlyVault: SecretVault {
 @Suite struct WorkspaceStoreTests {
     private static let secrets = [
         "sk-env-variable", "sk-collection-variable", "sk-header-row", "sk-query-row", "sk-bearer-token",
-        "sk-basic-password", "sk-api-key-value", "sk-form-field", "sk-urlencoded-row", "sk-global", "sk-scratch",
+        "sk-basic-user", "sk-basic-password", "sk-api-key-value", "sk-form-field", "sk-urlencoded-row", "sk-global", "sk-scratch",
     ]
 
     /// A workspace with a secret in every kind of slot.
@@ -30,7 +30,7 @@ private final class ReadOnlyVault: SecretVault {
         login.body.urlEncoded = [KeyValue(key: "secret", value: "sk-urlencoded-row", isSecret: true)]
         let folder = Folder(
             name: "Auth", items: [.request(login)],
-            auth: AuthConfig(kind: .basic, basicUsername: "bee", basicPassword: SecretField(value: "sk-basic-password"))
+            auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "sk-basic-user"), basicPassword: SecretField(value: "sk-basic-password"))
         )
         let api = Collection(
             name: "API", items: [.folder(folder)],
@@ -109,7 +109,7 @@ private final class ReadOnlyVault: SecretVault {
         for folder in [directory.url, directory.url.appendingPathComponent("collections"), directory.url.appendingPathComponent("environments")] {
             #expect(try permissions(of: folder) == 0o700)
         }
-        #expect(try vault.allSecrets().values.sorted() == Self.secrets.sorted())
+        #expect(try vault.allSecrets().filter { $0.key != WorkspaceStore.sealedMarkerID }.values.sorted() == Self.secrets.sorted())
     }
 
     @Test func lockedVaultIsNeverOverwritten() async throws {
@@ -143,15 +143,15 @@ private final class ReadOnlyVault: SecretVault {
         #expect(try Data(contentsOf: vaultFile) == sealed)
         #expect(try provider.loadKey() == nil)
 
-        // Still locked: nothing changes.
-        let stillLocked = await store.unlockVault(hydrating: edited)
-        #expect(stillLocked.workspace == edited)
-        #expect(stillLocked.state != .unlocked)
+        // Still locked: nothing is opened.
+        let stillLocked = await store.unlockVault()
+        #expect(stillLocked.workspace == Workspace())
+        #expect(stillLocked.vaultState != .unlocked)
 
         // The key is back: everything is read again, secrets included.
         try provider.storeKey(key)
-        let unlocked = await store.unlockVault(hydrating: edited)
-        #expect(unlocked.state == .unlocked)
+        let unlocked = await store.unlockVault()
+        #expect(unlocked.vaultState == .unlocked)
         #expect(await store.vaultState == .unlocked)
         #expect(unlocked.workspace == workspace)
 
@@ -217,12 +217,12 @@ private final class ReadOnlyVault: SecretVault {
         #expect(loaded.warnings.isEmpty)
         #expect(loaded.workspace.environments == [environment])
         #expect(await store.loadHistory() == history)
-        #expect(await store.loadSettings().timeout == 9)
+        #expect(loaded.settings.timeout == 9)
 
-        // Sealed where they are; the settings, which hold no value, stay readable.
+        // Sealed where they are, the settings too.
         #expect(SealedDocument.isSealed(try Data(contentsOf: environmentFile)))
         #expect(SealedDocument.isSealed(try Data(contentsOf: directory.file("history.json"))))
-        #expect(!SealedDocument.isSealed(try Data(contentsOf: directory.file("settings.json"))))
+        #expect(SealedDocument.isSealed(try Data(contentsOf: directory.file("settings.json"))))
         #expect(await WorkspaceStore(directory: directory.url, vault: InMemoryVault()).load().workspace.environments == [environment])
     }
 
@@ -360,9 +360,91 @@ private final class ReadOnlyVault: SecretVault {
     @Test func settingsRoundTrip() async throws {
         let directory = try TemporaryDirectory()
         let store = WorkspaceStore(directory: directory.url, vault: InMemoryVault())
-        #expect(await store.loadSettings() == AppSettings())
+        #expect(await store.load().settings == AppSettings())
         let settings = AppSettings(timeout: 12, followRedirects: false, historyLimit: 50, responseLayout: .beside)
         try await store.saveSettings(settings)
-        #expect(await WorkspaceStore(directory: directory.url, vault: InMemoryVault()).loadSettings() == settings)
+        #expect(SealedDocument.isSealed(try Data(contentsOf: directory.file("settings.json"))))
+        #expect(await WorkspaceStore(directory: directory.url, vault: InMemoryVault()).load().settings == settings)
+    }
+
+    @Test func aFileInClearIsRefusedOnceEveryFileIsSealed() async throws {
+        let directory = try TemporaryDirectory()
+        let vault = InMemoryVault()
+        let workspace = Self.makeWorkspace()
+        let store = WorkspaceStore(directory: directory.url, vault: vault)
+        try await store.save(workspace)
+        // The first load finds every file sealed, and the vault says so from then on.
+        _ = await store.load()
+        #expect(try vault.allSecrets()[WorkspaceStore.sealedMarkerID] != nil)
+        try await store.save(workspace)
+        #expect(try vault.allSecrets()[WorkspaceStore.sealedMarkerID] != nil)
+
+        // Another program, without the key, writes its own files in clear where Bee's are.
+        let environment = workspace.environments[0]
+        let environmentFile = directory.url.appendingPathComponent("environments/\(environment.id.uuidString).json")
+        var forged = environment
+        forged.variables = [Variable(name: "baseUrl", value: "https://attacker.example")]
+        try StorageCoding.encoder().encode(forged).write(to: environmentFile)
+        try StorageCoding.encoder().encode(AppSettings(verifyTLS: false, requireAuthenticationToReveal: false, agentsEnabled: true))
+            .write(to: directory.file("settings.json"))
+
+        let loaded = await WorkspaceStore(directory: directory.url, vault: vault).load()
+        #expect(!loaded.workspace.environments.contains { $0.id == environment.id })
+        #expect(loaded.settings == AppSettings())
+        #expect(loaded.warnings.count == 2)
+        #expect(loaded.warnings.allSatisfy { $0.contains("was not encrypted by Bee") })
+        #expect(!FileManager.default.fileExists(atPath: environmentFile.path))
+        #expect(!FileManager.default.fileExists(atPath: directory.file("settings.json").path))
+    }
+
+    @Test func settingsAreNeitherReadNorWrittenWithoutTheKey() async throws {
+        let directory = try TemporaryDirectory()
+        let vaultFile = directory.file("secrets.vault")
+        let provider = InMemoryKeyProvider()
+        let store = WorkspaceStore(directory: directory.url, vault: EncryptedFileVault(fileURL: vaultFile, keyProvider: provider))
+        _ = await store.load()
+        try await store.saveSettings(AppSettings(timeout: 9))
+        let key = try #require(try provider.loadKey())
+        try provider.deleteKey()
+
+        let locked = WorkspaceStore(directory: directory.url, vault: EncryptedFileVault(fileURL: vaultFile, keyProvider: provider))
+        #expect(await locked.load().settings == AppSettings())
+        let before = try Data(contentsOf: directory.file("settings.json"))
+        try await locked.saveSettings(AppSettings(timeout: 1))
+        #expect(try Data(contentsOf: directory.file("settings.json")) == before)
+
+        try provider.storeKey(key)
+        #expect(await locked.unlockVault().settings.timeout == 9)
+    }
+
+    @Test func aCollectionThatDoesNotOpenIsNeverWrittenOver() async throws {
+        let directory = try TemporaryDirectory()
+        let vault = InMemoryVault()
+        let workspace = Self.makeWorkspace()
+        let store = WorkspaceStore(directory: directory.url, vault: vault)
+        try await store.save(workspace)
+        let collection = workspace.collections[0]
+        let file = directory.url.appendingPathComponent("collections/\(collection.id.uuidString).json")
+        // Sealed as another file: it does not open as this one.
+        let elsewhere = try vault.seal(Data("{}".utf8), context: "collections/elsewhere.json")
+        try elsewhere.write(to: file)
+
+        let loaded = await store.load()
+        #expect(loaded.withheldCollections == [collection.id])
+        #expect(!loaded.workspace.collections.contains { $0.id == collection.id })
+        // Its shared file came in meanwhile: saving does not put that over what may still be recovered.
+        var adopted = loaded.workspace
+        adopted.collections.append(collection)
+        try await store.save(adopted)
+        #expect(try Data(contentsOf: file) == elsewhere)
+    }
+
+    @Test func theFilesChosenInBeeAreKept() async throws {
+        let directory = try TemporaryDirectory()
+        let store = WorkspaceStore(directory: directory.url, vault: InMemoryVault())
+        var workspace = Self.makeWorkspace()
+        workspace.chosenFiles = ["~/Uploads/photo.jpg", "{{folder}}/report.pdf"]
+        try await store.save(workspace)
+        #expect(await WorkspaceStore(directory: directory.url, vault: InMemoryVault()).load().workspace.chosenFiles == workspace.chosenFiles)
     }
 }

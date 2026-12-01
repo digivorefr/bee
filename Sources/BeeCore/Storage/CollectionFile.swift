@@ -182,7 +182,7 @@ public enum CollectionFile {
         )
         root["info"] = .object(info)
 
-        if previousModel.map({ sameAuthorization($0.auth, collection.auth) }) != true {
+        if previousModel.map({ sameAuthorization($0.auth, collection.auth, atTop: true) }) != true {
             // At the top, "inherit" has nothing to inherit from: both mean no authorization.
             root["auth"] = authorization(collection.auth.kind == .inherit ? AuthConfig(kind: .none) : collection.auth)
         }
@@ -222,7 +222,7 @@ public enum CollectionFile {
         object["id"] = .string(folder.id.uuidString)
         object["name"] = .string(folder.name)
         setText(&object, "description", folder.notes, previous: previous?["description"], unchanged: before?.notes == folder.notes)
-        if before.map({ sameAuthorization($0.auth, folder.auth) }) != true {
+        if before.map({ sameAuthorization($0.auth, folder.auth, atTop: false) }) != true {
             object["auth"] = folder.auth.kind == .inherit ? nil : authorization(folder.auth)
         }
         if before?.preRequestScript != folder.preRequestScript || before?.postResponseScript != folder.postResponseScript {
@@ -307,19 +307,27 @@ public enum CollectionFile {
     private static func rows(_ rows: [KeyValue], previous: [JSONValue]?, canBeOff: Bool = true) -> [JSONValue] {
         var unused = previous ?? []
         return rows.enumerated().map { index, row in
-            var object: [String: JSONValue] = [:]
-            if index < (previous?.count ?? 0), previous?[index]["key"]?.text == row.key,
-               let position = unused.firstIndex(of: previous?[index] ?? .null) {
-                object = unused.remove(at: position).object ?? [:]
-            } else if let position = unused.firstIndex(where: { $0["key"]?.text == row.key }) {
-                object = unused.remove(at: position).object ?? [:]
-            }
+            var object = previousEntry(key: row.key, at: index, in: previous, unused: &unused)
             object["key"] = .string(row.key)
             object["value"] = .string(row.value)
             object["disabled"] = canBeOff && !row.isEnabled ? .bool(true) : nil
             object[secretMarker] = row.isSecret ? .bool(true) : nil
             return .object(object)
         }
+    }
+
+    /// What the file said of the row of that name at that place, or of the first unused row of that name.
+    private static func previousEntry(
+        key: String, at index: Int, in previous: [JSONValue]?, unused: inout [JSONValue]
+    ) -> [String: JSONValue] {
+        if index < (previous?.count ?? 0), previous?[index]["key"]?.text == key,
+           let position = unused.firstIndex(of: previous?[index] ?? .null) {
+            return unused.remove(at: position).object ?? [:]
+        }
+        if let position = unused.firstIndex(where: { $0["key"]?.text == key }) {
+            return unused.remove(at: position).object ?? [:]
+        }
+        return [:]
     }
 
     private static func body(_ body: RequestBody, previous: JSONValue?) -> JSONValue? {
@@ -336,19 +344,31 @@ public enum CollectionFile {
             object["urlencoded"] = .array(rows(body.urlEncoded, previous: previous?["urlencoded"]?.array))
         case .formData:
             object["mode"] = .string("formdata")
-            object["formdata"] = .array(body.formData.map { field in
-                var entry: [String: JSONValue] = ["key": .string(field.key)]
+            // A field keeps what the file said of it and Bee does not model (a description, more files).
+            let fields = previous?["formdata"]?.array
+            var unused = fields ?? []
+            object["formdata"] = .array(body.formData.enumerated().map { index, field in
+                var entry = previousEntry(key: field.key, at: index, in: fields, unused: &unused)
+                entry["key"] = .string(field.key)
                 switch field.kind {
                 case .text:
                     entry["type"] = .string("text")
                     entry["value"] = .string(field.value)
+                    entry["src"] = nil
                 case .file:
                     entry["type"] = .string("file")
-                    entry["src"] = .string(field.value)
+                    entry["value"] = nil
+                    // Bee holds the first file of a field that sends several; the others stay.
+                    if case .array(var paths)? = entry["src"], !paths.isEmpty {
+                        paths[0] = .string(field.value)
+                        entry["src"] = .array(paths)
+                    } else {
+                        entry["src"] = .string(field.value)
+                    }
                 }
-                if !field.contentType.isEmpty { entry["contentType"] = .string(field.contentType) }
-                if !field.isEnabled { entry["disabled"] = .bool(true) }
-                if field.isSecret { entry[secretMarker] = .bool(true) }
+                entry["contentType"] = field.contentType.isEmpty ? nil : .string(field.contentType)
+                entry["disabled"] = field.isEnabled ? nil : .bool(true)
+                entry[secretMarker] = field.isSecret ? .bool(true) : nil
                 return .object(entry)
             })
         case .binary:
@@ -378,7 +398,7 @@ public enum CollectionFile {
             return .object(["type": .string("bearer"), "bearer": .array([field("token", credential(auth.bearerToken))])])
         case .basic:
             return .object(["type": .string("basic"), "basic": .array([
-                field("username", auth.basicUsername), field("password", credential(auth.basicPassword)),
+                field("username", credential(auth.basicUsername)), field("password", credential(auth.basicPassword)),
             ])])
         case .apiKey:
             return .object(["type": .string("apikey"), "apikey": .array([
@@ -388,14 +408,10 @@ public enum CollectionFile {
         }
     }
 
-    /// True when both say the same without their credentials, which the file never holds.
-    private static func sameAuthorization(_ read: AuthConfig, _ current: AuthConfig) -> Bool {
-        var request = RequestItem(auth: current)
-        request = withoutSecretValues(request)
-        // At the top of a collection, "inherit" and "none" are one thing.
-        let kinds: Set<AuthKind> = [read.kind, request.auth.kind]
-        if kinds.isSubset(of: [.inherit, .none]) { return true }
-        return RequestItem(auth: read).content(of: .authorization) == request.content(of: .authorization)
+    /// True when both say the same without their credentials, which the file never holds. Only at the top
+    /// of a collection are "inherit" and "none" one thing: a folder that sends none does not inherit.
+    private static func sameAuthorization(_ read: AuthConfig, _ current: AuthConfig, atTop: Bool) -> Bool {
+        sameAsRead(read, withoutSecretValues(RequestItem(auth: current)).auth, atTop: atTop)
     }
 
     private static func events(pre: String, post: String) -> [JSONValue] {
@@ -706,7 +722,6 @@ public enum CollectionFile {
     private static func merged(_ read: AuthConfig, into mine: AuthConfig) -> AuthConfig {
         var result = mine
         result.kind = read.kind
-        result.basicUsername = read.kind == .basic ? read.basicUsername : mine.basicUsername
         if read.kind == .apiKey {
             result.apiKeyName = read.apiKeyName
             result.apiKeyLocation = read.apiKeyLocation
@@ -716,7 +731,9 @@ public enum CollectionFile {
         }
         switch read.kind {
         case .bearer: result.bearerToken = credential(read.bearerToken, mine.bearerToken)
-        case .basic: result.basicPassword = credential(read.basicPassword, mine.basicPassword)
+        case .basic:
+            result.basicUsername = credential(read.basicUsername, mine.basicUsername)
+            result.basicPassword = credential(read.basicPassword, mine.basicPassword)
         case .apiKey: result.apiKeyValue = credential(read.apiKeyValue, mine.apiKeyValue)
         case .inherit, .none: break
         }

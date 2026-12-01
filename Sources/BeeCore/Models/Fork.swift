@@ -29,7 +29,7 @@ public extension RequestItem {
             switch auth.kind {
             case .inherit, .none: return AnyHashable([auth.kind.rawValue])
             case .bearer: return AnyHashable([auth.kind.rawValue, auth.bearerToken.value])
-            case .basic: return AnyHashable([auth.kind.rawValue, auth.basicUsername, auth.basicPassword.value])
+            case .basic: return AnyHashable([auth.kind.rawValue, auth.basicUsername.value, auth.basicPassword.value])
             case .apiKey:
                 return AnyHashable([auth.kind.rawValue, auth.apiKeyName, auth.apiKeyValue.value, auth.apiKeyLocation.rawValue])
             }

@@ -7,6 +7,8 @@ import SwiftUI
 /// The facts the menu bar reads from the main window. The window publishes them as a focused
 /// scene value: menus are not rebuilt when the model changes, they are when this value does.
 struct ShellFocus: Equatable {
+    /// True while the data is locked: nothing can be added or changed.
+    var isLocked: Bool
     var hasRequest: Bool
     var canFork: Bool
     var isFork: Bool
@@ -29,6 +31,7 @@ extension FocusedValues {
 extension AppModel {
     var shellFocus: ShellFocus {
         ShellFocus(
+            isLocked: isVaultLocked,
             hasRequest: selectedRequestID != nil,
             canFork: forkableRequestID != nil,
             isFork: selectedFork != nil,
@@ -53,37 +56,43 @@ struct BeeCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Request") { model.newRequest() }
-                .keyboardShortcut("n")
-            Button("New Collection") { model.newCollection() }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-            Button("New Folder") { ShellActions.newFolder(model) }
-                .keyboardShortcut("n", modifiers: [.command, .option])
-                .disabled(focus?.canAddFolder == false)
-            Button("New Environment") { model.newEnvironment() }
-            Divider()
-            Button("Import…") { ShellActions.importFromPanel(model) }
-                .keyboardShortcut("o")
-            Button("Import cURL from Clipboard") { ShellActions.importCurlFromClipboard(model) }
-            Button("Export Collection…") { ShellActions.exportSelectedCollection(model) }
-                .disabled(focus?.hasCollection == false)
+            Group {
+                Button("New Request") { model.newRequest() }
+                    .keyboardShortcut("n")
+                Button("New Collection") { model.newCollection() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Folder") { ShellActions.newFolder(model) }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(focus?.canAddFolder == false)
+                Button("New Environment") { model.newEnvironment() }
+                Divider()
+                Button("Import…") { ShellActions.importFromPanel(model) }
+                    .keyboardShortcut("o")
+                Button("Import cURL from Clipboard") { ShellActions.importCurlFromClipboard(model) }
+                Button("Export Collection…") { ShellActions.exportSelectedCollection(model) }
+                    .disabled(focus?.hasCollection == false)
+            }
+            .disabled(isLocked)
         }
 
         CommandMenu("Request") {
-            Button("Duplicate") { duplicateSelectedRequest() }
-                .keyboardShortcut("d")
-                .disabled(focus?.hasRequest == false)
-            Button("Delete") { deleteSelectedRequest() }
-                .keyboardShortcut(.delete)
-                .disabled(focus?.hasRequest == false)
-            Divider()
-            Button("Fork") { forkSelectedRequest() }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(focus?.canFork == false)
-            Button("Merge Fork into Original…") {
-                if let fork = model.selectedFork { ShellState.shared.mergingFork = fork.id }
+            Group {
+                Button("Duplicate") { duplicateSelectedRequest() }
+                    .keyboardShortcut("d")
+                    .disabled(focus?.hasRequest == false)
+                Button("Delete") { deleteSelectedRequest() }
+                    .keyboardShortcut(.delete)
+                    .disabled(focus?.hasRequest == false)
+                Divider()
+                Button("Fork") { forkSelectedRequest() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                    .disabled(focus?.canFork == false)
+                Button("Merge Fork into Original…") {
+                    if let fork = model.selectedFork { ShellState.shared.mergingFork = fork.id }
+                }
+                .disabled(focus?.isFork != true)
             }
-            .disabled(focus?.isFork != true)
+            .disabled(isLocked)
         }
 
         CommandGroup(after: .appInfo) {
@@ -115,6 +124,9 @@ struct BeeCommands: Commands {
         }
     }
 
+    /// Locked, the window has nothing to act on.
+    private var isLocked: Bool { focus?.isLocked == true }
+
     private func responseLayout(shown: ResponseLayout) -> Binding<ResponseLayout> {
         Binding(get: { shown }, set: { model.settings.responseLayout = $0 })
     }
@@ -136,9 +148,9 @@ struct BeeCommands: Commands {
     }
 
     /// ⌘⌫ belongs to the text being edited when there is one: it deletes to the start of the line
-    /// there, and deletes the selected request everywhere else.
+    /// there, and deletes the selected request everywhere else. Chosen in the menu, it deletes the request.
     private func deleteSelectedRequest() {
-        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+        if NSApp.currentEvent?.type == .keyDown, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
             // Never delete a request from inside a text view, editable or not (the response body).
             if editor.isEditable { editor.deleteToBeginningOfLine(nil) }
             return

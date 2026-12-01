@@ -74,18 +74,19 @@ public enum APIKeyLocation: String, Codable, Sendable, CaseIterable, Identifiabl
 }
 
 /// Authorization settings. Every credential field is a `SecretField`: it never reaches disk in clear,
-/// whether it holds a literal credential or a `{{placeholder}}`.
+/// whether it holds a literal credential or a `{{placeholder}}`. The username of Basic is one too: many
+/// services take their key as the username (`-u sk_live_…:`).
 public struct AuthConfig: Hashable, Sendable, Codable, SecretContaining {
     public var kind: AuthKind
     public var bearerToken: SecretField
-    public var basicUsername: String
+    public var basicUsername: SecretField
     public var basicPassword: SecretField
     public var apiKeyName: String
     public var apiKeyValue: SecretField
     public var apiKeyLocation: APIKeyLocation
 
     public init(
-        kind: AuthKind = .inherit, bearerToken: SecretField = SecretField(), basicUsername: String = "",
+        kind: AuthKind = .inherit, bearerToken: SecretField = SecretField(), basicUsername: SecretField = SecretField(),
         basicPassword: SecretField = SecretField(), apiKeyName: String = "",
         apiKeyValue: SecretField = SecretField(), apiKeyLocation: APIKeyLocation = .header
     ) {
@@ -100,8 +101,29 @@ public struct AuthConfig: Hashable, Sendable, Codable, SecretContaining {
 
     public mutating func forEachSecret(_ body: (UUID, inout String) -> Void) {
         bearerToken.forEachSecret(body)
+        basicUsername.forEachSecret(body)
         basicPassword.forEachSecret(body)
         apiKeyValue.forEachSecret(body)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, bearerToken, basicUsername, basicPassword, apiKeyName, apiKeyValue, apiKeyLocation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try container.decode(AuthKind.self, forKey: .kind)
+        bearerToken = try container.decode(SecretField.self, forKey: .bearerToken)
+        // Kept in clear as text before 1.4.1: it becomes a secret, and reaches the vault at the next save.
+        if let field = try? container.decode(SecretField.self, forKey: .basicUsername) {
+            basicUsername = field
+        } else {
+            basicUsername = SecretField(value: try container.decodeIfPresent(String.self, forKey: .basicUsername) ?? "")
+        }
+        basicPassword = try container.decode(SecretField.self, forKey: .basicPassword)
+        apiKeyName = try container.decode(String.self, forKey: .apiKeyName)
+        apiKeyValue = try container.decode(SecretField.self, forKey: .apiKeyValue)
+        apiKeyLocation = try container.decode(APIKeyLocation.self, forKey: .apiKeyLocation)
     }
 }
 
@@ -121,6 +143,14 @@ public struct RequestSettings: Hashable, Sendable, Codable {
 }
 
 // MARK: - Request
+
+public extension RequestItem {
+    /// The local files the request may send, as written, whatever the mode of its body.
+    var filePaths: Set<String> {
+        let paths = [body.binaryPath] + body.formData.filter { $0.kind == .file }.map(\.value)
+        return Set(paths.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    }
+}
 
 public struct RequestItem: Identifiable, Hashable, Sendable, Codable, SecretContaining {
     public var id: UUID
@@ -214,6 +244,7 @@ public extension AuthConfig {
     func duplicated() -> AuthConfig {
         var copy = self
         copy.bearerToken.id = UUID()
+        copy.basicUsername.id = UUID()
         copy.basicPassword.id = UUID()
         copy.apiKeyValue.id = UUID()
         return copy

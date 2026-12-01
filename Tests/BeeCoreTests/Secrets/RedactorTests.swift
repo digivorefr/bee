@@ -119,4 +119,20 @@ import Testing
         #expect(redactor.redact(body: binary) == binary)
         #expect(Redactor(secrets: []).redact(body: latin) == latin)
     }
+
+    @Test func aSecretIsFoundThroughEveryEscapeAndAnyMixOfThem() {
+        let secret = "Ab3+xy/Q'<z&"
+        let redactor = Redactor(secrets: [secret])
+        let forms = [
+            "Ab3\\u002Bxy\\/Q\\u0027\\u003cz\\u0026", // a JSON string, escapes in either case
+            "Ab3&#43;xy/Q&#x27;&lt;z&amp;", // HTML character references
+            "Ab3%252Bxy%2FQ%27%3Cz%26", // percent-encoded, one byte twice
+            "Ab3\\u002bxy/Q&#39;<z%26", // all of them mixed
+        ]
+        for form in forms {
+            #expect(redactor.redact("value: \(form)!") == "value: \(Redactor.mask)!", "\(form)")
+        }
+        // What only looks like an escape stays as it is.
+        #expect(redactor.redact("&#43; &amp \\u002 %25") == "&#43; &amp \\u002 %25")
+    }
 }

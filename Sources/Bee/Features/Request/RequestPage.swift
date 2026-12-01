@@ -232,7 +232,7 @@ private struct PairsSummary: View {
                     Text(row.key)
                         .font(Theme.mono())
                         .foregroundStyle(Theme.inkSecondary)
-                    if row.isSecret, !row.value.isEmpty, !RequestText.isPlaceholderOnly(row.value) {
+                    if row.isSecret, !row.value.isEmpty, !TemplateEngine.isPlaceholderOnly(row.value) {
                         Text(URLTemplate.mask).font(Theme.mono()).foregroundStyle(Theme.ink)
                     } else {
                         TokenText(row.value, context: context)

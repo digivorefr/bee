@@ -166,18 +166,9 @@ extension View {
 }
 
 enum RequestText {
-    /// True when the text holds at least one placeholder and nothing else but whitespace.
-    static func isPlaceholderOnly(_ text: String) -> Bool {
-        let tokens = TemplateEngine.tokens(in: text)
-        guard tokens.contains(where: { $0.kind != .text }) else { return false }
-        return tokens.allSatisfy { token in
-            token.kind != .text || text[token.range].allSatisfy(\.isWhitespace)
-        }
-    }
-
     /// What may be drawn in place of a credential: its placeholders, or the mask.
     static func sealed(_ value: String) -> String {
-        isPlaceholderOnly(value) ? value.trimmingCharacters(in: .whitespaces) : URLTemplate.mask
+        TemplateEngine.isPlaceholderOnly(value) ? value.trimmingCharacters(in: .whitespaces) : URLTemplate.mask
     }
 
     /// Several lines folded into one for a resting summary.

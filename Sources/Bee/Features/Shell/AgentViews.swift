@@ -58,6 +58,7 @@ struct AgentQuestionSheet: View {
         }
         .padding(Theme.Layout.pageInset)
         .frame(width: 520)
+        .onAppear { model.agents.questionAppeared(question.id) }
         .background(Theme.paper)
         .interactiveDismissDisabled()
     }

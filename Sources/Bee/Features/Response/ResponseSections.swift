@@ -96,6 +96,8 @@ struct TestsSection: View {
                                 Text(message)
                                     .font(Theme.mono())
                                     .foregroundStyle(Theme.inkSecondary)
+                                    .lineLimit(8)
+                                    .truncationMode(.tail)
                             }
                         }
                     }

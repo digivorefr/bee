@@ -60,7 +60,7 @@ struct SecretValueField: View {
     }
 
     private var mode: Mode {
-        focusedMode ?? (isRevealed ? .revealed : Self.isTemplate(text) ? .template : .masked)
+        focusedMode ?? (isRevealed ? .revealed : TemplateEngine.isPlaceholderOnly(text) ? .template : .masked)
     }
 
     @ViewBuilder private var editor: some View {
@@ -153,20 +153,5 @@ struct SecretValueField: View {
             guard await model.authorizeReveal() else { return }
             model.copy(value, isSecret: true)
         }
-    }
-
-    /// True when the value is made of placeholders and whitespace only: a reference, not a secret.
-    static func isTemplate(_ value: String) -> Bool {
-        guard value.contains("{{") else { return false }
-        var hasPlaceholder = false
-        for token in TemplateEngine.tokens(in: value) {
-            switch token.kind {
-            case .text:
-                if !value[token.range].allSatisfy(\.isWhitespace) { return false }
-            case .variable, .dynamic:
-                hasPlaceholder = true
-            }
-        }
-        return hasPlaceholder
     }
 }

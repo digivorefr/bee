@@ -38,7 +38,7 @@ struct AuthEditor: View {
                 case .basic:
                     GridRow {
                         label("Username")
-                        TemplateField("Username", text: $auth.basicUsername, context: context)
+                        SecretValueField("Username or {{variable}}", text: $auth.basicUsername.value, context: context)
                     }
                     GridRow {
                         label("Password")
@@ -114,7 +114,7 @@ struct AuthEditor: View {
             }
             return ("Adds the header", "Authorization: Bearer \(RequestText.sealed(auth.bearerToken.value))")
         case .basic:
-            guard !auth.basicUsername.isEmpty || !auth.basicPassword.value.isEmpty else {
+            guard !auth.basicUsername.value.isEmpty || !auth.basicPassword.value.isEmpty else {
                 return ("Enter a username and a password to add the Authorization header.", nil)
             }
             return ("Adds the header", "Authorization: Basic \(URLTemplate.mask)")

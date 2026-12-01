@@ -72,7 +72,7 @@ import Testing
 
         let encoded = Data("alice:p:ass".utf8).base64EncodedString()
         let basic = try parse("curl https://h.test -H 'authorization: basic \(encoded)'")
-        #expect(basic.auth.kind == .basic && basic.auth.basicUsername == "alice" && basic.auth.basicPassword.value == "p:ass")
+        #expect(basic.auth.kind == .basic && basic.auth.basicUsername.value == "alice" && basic.auth.basicPassword.value == "p:ass")
 
         let undecodable = try parse("curl https://h.test -H 'Authorization: Basic !!!' -H 'Authorization: Digest x'")
         #expect(undecodable.auth.kind == .none)
@@ -82,12 +82,12 @@ import Testing
 
     @Test func userOptionAndUrlCredentials() throws {
         let option = try parse("curl -u alice:s3cret https://h.test")
-        #expect(option.auth.kind == .basic && option.auth.basicUsername == "alice" && option.auth.basicPassword.value == "s3cret")
+        #expect(option.auth.kind == .basic && option.auth.basicUsername.value == "alice" && option.auth.basicPassword.value == "s3cret")
         let onlyUser = try parse("curl --user bob https://h.test")
-        #expect(onlyUser.auth.basicUsername == "bob" && onlyUser.auth.basicPassword.value == "")
+        #expect(onlyUser.auth.basicUsername.value == "bob" && onlyUser.auth.basicPassword.value == "")
         let embedded = try parse("curl https://carol:pw@h.test/x")
         #expect(embedded.url == "https://h.test/x")
-        #expect(embedded.auth.basicUsername == "carol" && embedded.auth.basicPassword.value == "pw")
+        #expect(embedded.auth.basicUsername.value == "carol" && embedded.auth.basicPassword.value == "pw")
         #expect(try parse("curl --oauth2-bearer abc https://h.test").auth.bearerToken.value == "abc")
     }
 
@@ -213,7 +213,7 @@ import Testing
         #expect(export(item, auth: literal).contains("-H 'Authorization: Bearer <secret>'"))
         let reference = AuthConfig(kind: .bearer, bearerToken: SecretField(value: "{{token}}"))
         #expect(export(item, auth: reference).contains("-H 'Authorization: Bearer {{token}}'"))
-        let basic = AuthConfig(kind: .basic, basicUsername: "{{user}}", basicPassword: SecretField(value: "pw-literal"))
+        let basic = AuthConfig(kind: .basic, basicUsername: SecretField(value: "{{user}}"), basicPassword: SecretField(value: "pw-literal"))
         let basicText = export(item, auth: basic)
         #expect(basicText.contains("-u '{{user}}:<secret>'") && !basicText.contains("pw-literal"))
         let apiHeader = AuthConfig(kind: .apiKey, apiKeyName: "X-Key", apiKeyValue: SecretField(value: "key-literal"))

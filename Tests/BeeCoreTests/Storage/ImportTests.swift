@@ -130,7 +130,7 @@ import Testing
         }
         #expect(orders.notes == "Order endpoints")
         #expect(orders.auth.kind == .basic)
-        #expect(orders.auth.basicUsername == "bee")
+        #expect(orders.auth.basicUsername.value == "bee")
         #expect(orders.auth.basicPassword.value == "folder-basic-password")
         #expect(orders.postResponseScript == "// folder test")
 

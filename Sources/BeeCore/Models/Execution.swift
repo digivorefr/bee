@@ -29,10 +29,16 @@ public struct ResolvedRequest: Hashable, Sendable {
     public var timeout: TimeInterval
     public var followRedirects: Bool
     public var verifyTLS: Bool
+    /// The headers that carry a secret or a credential, by lowercased name: a redirect to another origin
+    /// does not take them along.
+    public var credentialHeaders: Set<String>
+    /// True when a redirect to another origin is not followed at all (a send an agent asked for).
+    public var staysOnOrigin: Bool
 
     public init(
         method: String, url: URL, headers: [HeaderEntry] = [], body: ResolvedBody = .none,
-        timeout: TimeInterval = 30, followRedirects: Bool = true, verifyTLS: Bool = true
+        timeout: TimeInterval = 30, followRedirects: Bool = true, verifyTLS: Bool = true,
+        credentialHeaders: Set<String> = [], staysOnOrigin: Bool = false
     ) {
         self.method = method
         self.url = url
@@ -41,6 +47,8 @@ public struct ResolvedRequest: Hashable, Sendable {
         self.timeout = timeout
         self.followRedirects = followRedirects
         self.verifyTLS = verifyTLS
+        self.credentialHeaders = credentialHeaders
+        self.staysOnOrigin = staysOnOrigin
     }
 }
 

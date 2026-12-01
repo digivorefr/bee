@@ -1,11 +1,21 @@
 import BeeCore
 import SwiftUI
 
-/// The window: the sidebar and the page of what is selected.
+/// The window: the sidebar and the page of what is selected, or what says the data is locked.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // Locked, nothing was opened: an empty workspace would look like data lost, and work done in it would be.
+        if model.isVaultLocked {
+            VaultLockedView()
+                .focusedSceneValue(\.shellFocus, model.shellFocus)
+        } else {
+            workspace
+        }
+    }
+
+    private var workspace: some View {
         NavigationSplitView {
             SidebarView()
                 .navigationSplitViewColumnWidth(
@@ -14,9 +24,6 @@ struct RootView: View {
                 )
         } detail: {
             DetailView()
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if model.isVaultLocked { VaultLockedBanner() }
-                }
                 .overlay(alignment: .bottom) { NoticeBanner() }
                 // Only its buttons answer a question: when one question takes the place of another, the sheet
                 // going away says nothing of the next one.
@@ -87,37 +94,41 @@ private struct EnvironmentMenu: View {
 
 // MARK: - Banners
 
-/// Shown above the page while the secrets cannot be read.
-private struct VaultLockedBanner: View {
+/// The whole window while the data is locked: why, and the way to unlock it.
+private struct VaultLockedView: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var isUnlocking = false
 
     var body: some View {
-        HStack(spacing: Theme.Space.m) {
+        VStack(spacing: Theme.Space.l) {
             Image(systemName: "lock")
+                .font(Theme.text(Theme.Size.headline))
                 .foregroundStyle(Theme.inkSecondary)
                 .accessibilityHidden(true)
-            // No vertical `fixedSize` here: a wrapping text that refuses to shrink raises the minimum
-            // height the split view measures for the column and pushes the whole window content up.
-            Text("Your data is locked: Bee could not read its key from your Keychain. Nothing is saved until you unlock it.")
-                .font(Theme.text())
-                .foregroundStyle(Theme.ink)
-                .lineLimit(2)
-            Spacer(minLength: Theme.Space.m)
-            Button("Unlock") {
-                isUnlocking = true
-                Task {
-                    await model.retryVaultUnlock()
-                    isUnlocking = false
-                }
+            VStack(spacing: Theme.Space.s) {
+                Text("Your data is locked")
+                    .font(Theme.text(Theme.Size.headline, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                Text(model.vaultLockReason ?? "")
+                    .font(Theme.text())
+                    .foregroundStyle(Theme.ink)
+                Text("Everything Bee keeps is encrypted with a key in your Keychain. Nothing is opened, changed or saved until Bee has it.")
+                    .font(Theme.text(Theme.Size.caption))
+                    .foregroundStyle(Theme.inkSecondary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: ShellMetrics.lockedTextWidth)
+            Button(model.isUnlocking ? "Unlocking…" : "Unlock") {
+                Task { await model.retryVaultUnlock() }
             }
             .buttonStyle(OutlineButtonStyle())
-            .disabled(isUnlocking)
+            .disabled(model.isUnlocking)
         }
-        .padding(.horizontal, Theme.Layout.pageInset)
-        .padding(.vertical, Theme.Space.m)
-        .frame(maxWidth: .infinity)
-        .background(Theme.rowHover)
+        .padding(Theme.Layout.pageInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .bottomTrailing) { CombField() }
+        .background(Theme.paper)
+        .overlay(alignment: .bottom) { NoticeBanner() }
+        .clipped()
     }
 }
 

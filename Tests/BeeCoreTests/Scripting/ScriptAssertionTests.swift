@@ -136,10 +136,13 @@ import Testing
         #expect(result == "AssertionError|true|expected 1 to equal 2")
     }
 
-    @Test func longValuesAreTruncatedInMessages() async {
-        let output = await ScriptHarness.run("bee.test('t', () => bee.expect('x'.repeat(500)).to.equal('y'))")
+    @Test func onlyVeryLongValuesAreTruncatedInMessages() async {
+        // A value is kept whole, so that a secret in it can be recognized and masked before anything cuts it.
+        let whole = await ScriptHarness.run("bee.test('t', () => bee.expect('x'.repeat(500)).to.equal('y'))")
+        #expect(whole.test(named: "t")?.message?.contains(String(repeating: "x", count: 500)) == true)
+        let output = await ScriptHarness.run("bee.test('t', () => bee.expect('x'.repeat(20000)).to.equal('y'))")
         let message = output.test(named: "t")?.message ?? ""
-        #expect(message.count < 300)
+        #expect(message.count < 10100)
         #expect(message.contains("..."))
     }
 }

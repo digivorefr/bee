@@ -10,8 +10,25 @@ struct SettingsView: View {
     private static let historyRange = 1...10_000
 
     var body: some View {
+        if model.isVaultLocked {
+            // Locked, the settings could not be opened: what would show is the defaults, and nothing is saved.
+            Form {
+                Section("Secrets") {
+                    vaultRow
+                    dataFolderRow
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: ShellMetrics.settingsWidth)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            settingsForm
+        }
+    }
+
+    private var settingsForm: some View {
         @Bindable var model = model
-        Form {
+        return Form {
             Section("Requests") {
                 LabeledContent("Timeout") {
                     HStack(spacing: Theme.Space.s) {
@@ -89,36 +106,45 @@ struct SettingsView: View {
                     "Require Touch ID or password to reveal a secret",
                     isOn: $model.settings.requireAuthenticationToReveal
                 )
-                LabeledContent("Vault") {
-                    VStack(alignment: .trailing, spacing: Theme.Space.s) {
-                        Text(vaultDescription)
-                            .foregroundStyle(Theme.inkSecondary)
-                            .multilineTextAlignment(.trailing)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if model.isVaultLocked {
-                            Button("Unlock") { Task { await model.retryVaultUnlock() } }
-                        }
-                    }
-                }
-                LabeledContent("Data folder") {
-                    VStack(alignment: .trailing, spacing: Theme.Space.s) {
-                        Text(dataFolderPath)
-                            .font(Theme.mono(Theme.Size.caption))
-                            .foregroundStyle(Theme.inkSecondary)
-                            .lineLimit(2)
-                            .truncationMode(.middle)
-                            .multilineTextAlignment(.trailing)
-                            .textSelection(.enabled)
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([model.environment.dataDirectory])
-                        }
-                    }
-                }
+                vaultRow
+                dataFolderRow
             }
         }
         .formStyle(.grouped)
         .frame(width: ShellMetrics.settingsWidth)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var vaultRow: some View {
+        LabeledContent("Vault") {
+            VStack(alignment: .trailing, spacing: Theme.Space.s) {
+                Text(vaultDescription)
+                    .foregroundStyle(Theme.inkSecondary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.isVaultLocked {
+                    Button(model.isUnlocking ? "Unlocking…" : "Unlock") { Task { await model.retryVaultUnlock() } }
+                        .disabled(model.isUnlocking)
+                }
+            }
+        }
+    }
+
+    private var dataFolderRow: some View {
+        LabeledContent("Data folder") {
+            VStack(alignment: .trailing, spacing: Theme.Space.s) {
+                Text(dataFolderPath)
+                    .font(Theme.mono(Theme.Size.caption))
+                    .foregroundStyle(Theme.inkSecondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.trailing)
+                    .textSelection(.enabled)
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([model.environment.dataDirectory])
+                }
+            }
+        }
     }
 
     private func chooseCollectionsFolder() {
@@ -152,7 +178,7 @@ struct SettingsView: View {
         }
         switch model.vaultState {
         case .unlocked:
-            return "Unlocked. Your collections, environments, history and secrets are encrypted on this Mac with a key kept in your Keychain."
+            return "Unlocked. Your collections, environments, history, settings and secrets are encrypted on this Mac with a key kept in your Keychain."
         case .locked(let reason):
             return "Locked. \(reason)"
         }

@@ -44,7 +44,7 @@ public final class URLSessionTransport: HTTPTransport {
     public func send(_ request: ResolvedRequest) async throws -> HTTPResponse {
         if Task.isCancelled { throw TransportError.cancelled }
         let urlRequest = Self.makeURLRequest(request)
-        let delegate = TaskDelegate(followRedirects: request.followRedirects, verifyTLS: request.verifyTLS)
+        let delegate = TaskDelegate(request)
         let clock = ContinuousClock()
         let started = clock.now
         let session = request.verifyTLS ? verifyingSession : unverifiedSession
@@ -125,15 +125,52 @@ public final class URLSessionTransport: HTTPTransport {
 
 // MARK: - Per-request behaviour
 
+/// Where a redirect may take a request.
+enum RedirectPolicy {
+    /// The request a redirect leads to, as it may go. Within one origin it goes as URLSession built it.
+    /// Towards another origin, or from https to http, the credentials stay behind: the authorization, cookies
+    /// and every header that holds a secret or is named like a credential. A body that would be sent again
+    /// there (307, 308) stops the redirect, and so does any other origin when the send must stay on its own.
+    static func next(
+        _ request: URLRequest, from previous: URL?, statusCode: Int, carrying credentialHeaders: Set<String>,
+        hasBody: Bool, staysOnOrigin: Bool
+    ) -> URLRequest? {
+        guard let next = request.url, let previous, origin(of: next) != origin(of: previous) else { return request }
+        if staysOnOrigin { return nil }
+        if hasBody, statusCode == 307 || statusCode == 308 { return nil }
+        var stripped = request
+        for name in (request.allHTTPHeaderFields ?? [:]).keys {
+            let lowered = name.lowercased()
+            if ["authorization", "proxy-authorization", "cookie"].contains(lowered) || credentialHeaders.contains(lowered)
+                || CredentialHeuristics.looksSensitive(name: name) {
+                stripped.setValue(nil, forHTTPHeaderField: name)
+            }
+        }
+        return stripped
+    }
+
+    private static func origin(of url: URL) -> String {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let port = url.port ?? (scheme == "https" ? 443 : scheme == "http" ? 80 : -1)
+        return "\(scheme)://\(url.host(percentEncoded: false)?.lowercased() ?? ""):\(port)"
+    }
+}
+
 /// Applies one request's redirect and TLS choices and keeps the metrics of its final transaction.
 private final class TaskDelegate: NSObject, URLSessionTaskDelegate, Sendable {
     private let followRedirects: Bool
     private let verifyTLS: Bool
+    private let credentialHeaders: Set<String>
+    private let staysOnOrigin: Bool
+    private let hasBody: Bool
     private let metrics = Mutex<URLSessionTaskTransactionMetrics?>(nil)
 
-    init(followRedirects: Bool, verifyTLS: Bool) {
-        self.followRedirects = followRedirects
-        self.verifyTLS = verifyTLS
+    init(_ request: ResolvedRequest) {
+        followRedirects = request.followRedirects
+        verifyTLS = request.verifyTLS
+        credentialHeaders = request.credentialHeaders
+        staysOnOrigin = request.staysOnOrigin
+        hasBody = if case .none = request.body { false } else { true }
     }
 
     var lastTransaction: URLSessionTaskTransactionMetrics? { metrics.withLock { $0 } }
@@ -142,8 +179,13 @@ private final class TaskDelegate: NSObject, URLSessionTaskDelegate, Sendable {
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        followRedirects ? request : nil
+        guard followRedirects else { return nil }
+        return RedirectPolicy.next(
+            request, from: response.url, statusCode: response.statusCode, carrying: credentialHeaders,
+            hasBody: hasBody, staysOnOrigin: staysOnOrigin
+        )
     }
+
 
     func urlSession(
         _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge

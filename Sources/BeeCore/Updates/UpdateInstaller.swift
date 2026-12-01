@@ -54,15 +54,26 @@ public enum UpdateInstaller {
         return nil
     }
 
-    /// A new folder on the volume of `app`, so the new version is moved in place rather than copied.
+    /// What the folder of an update is called, beside the application.
+    static let workFolderPrefix = ".Bee-update-"
+
+    /// A new folder beside `app`, that only this user may enter. The update is written, unpacked and checked
+    /// where only someone who could replace Bee itself could touch it: never in a temporary folder another
+    /// program may write to between the check and the install. Beside it, the new version is moved in place
+    /// rather than copied. A folder an earlier update left behind is removed first.
     public static func workFolder(for app: URL) throws(UpdateInstallError) -> URL {
+        let files = FileManager.default
+        let parent = app.deletingLastPathComponent()
+        for name in (try? files.contentsOfDirectory(atPath: parent.path)) ?? [] where name.hasPrefix(workFolderPrefix) {
+            try? files.removeItem(at: parent.appendingPathComponent(name))
+        }
+        let folder = parent.appendingPathComponent(workFolderPrefix + UUID().uuidString, isDirectory: true)
         do {
-            return try FileManager.default.url(
-                for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true
-            )
+            try files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch {
             throw .replaceFailed(error.localizedDescription)
         }
+        return folder
     }
 
     /// Unpacks the archive into `folder` and returns the application it holds, at the top or one folder down.

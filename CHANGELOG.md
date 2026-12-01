@@ -4,9 +4,28 @@ What changed in each version of Bee, newest first. The first version listed is t
 
 ## 1.4.1 — 2026-11-30
 
+### Changed
+
+- Settings are encrypted like the rest: a program that writes in Bee's data folder can no longer turn off certificate checks or the question asked before a secret is revealed, nor let itself in as an agent. Once every file is encrypted, one found in clear afterwards was put there by another program: Bee does not read it, moves it aside and says so.
+- While your data is locked, the window says so and offers to unlock it, and nothing can be changed until then: nothing done meanwhile is lost when it opens.
+- The username of a Basic authorization is a secret like the password: it stays out of collection files, out of what agents read and out of cURL commands, and is masked wherever it shows.
+- A file of this Mac that a request uploads is sent only once you chose it in Bee: one named by an imported or shared collection has to be chosen again in the request's body.
+- A redirect to another host, port or scheme no longer takes the authorization, cookies and secret headers along, and one that would send the body there again is not followed.
+- Agents: a secret variable stays in the part of the request that sends it, a row turned off or a script naming it no longer counts, and a send no longer follows a redirect elsewhere. What a server hands out as a credential (a cookie, a token) is masked in what they read, and so is a secret written with escapes of any kind (JSON, HTML, percent-encoding twice). The question names the files a request uploads, and takes no answer for a moment once it shows, even after waiting behind another window. Turning a program away stands even if a question it raised at the same time was allowed, and a fork whose merge you are reading is not revised meanwhile.
+- An update is unpacked and checked in a folder beside Bee that only you can enter, no longer in a temporary folder.
+
 ### Fixed
 
 - Bee no longer stops responding when it restarts after installing an update. The fix works from this version on: the update that brought it may still have frozen Bee, with the new version already in place once it was forced to quit.
+- Unlocking twice in a row could erase your collections, environments and secrets.
+- Making plain a secret that only holds `{{placeholders}}` no longer empties it.
+- A script that removes a variable no longer removes the ones of the same name you keep turned off.
+- A collection whose data could not be decrypted is no longer replaced by its collection file.
+- A folder set to send no authorization says so in its collection file, instead of inheriting the collection's for whoever opens the file.
+- A collection file that could not be read for a moment (a merge in progress) is written again once it can be.
+- A request moved from one collection file to another keeps its forks and its history.
+- The fields of a form keep their description and their other files in the collection file.
+- Request › Delete chosen in the menu deletes the request, not the text before the cursor.
 
 ## 1.4.0 — 2026-11-30
 

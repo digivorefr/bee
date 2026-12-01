@@ -7,6 +7,8 @@ public enum RequestBuildError: Error, Equatable, Sendable, LocalizedError {
     case invalidURL(String)
     /// The path that does not exist or cannot be read.
     case fileNotFound(String)
+    /// A path the request names that the person did not choose in Bee: it came with a collection.
+    case fileNotChosen(String)
     /// Why the GraphQL variables are rejected.
     case invalidGraphQLVariables(String)
 
@@ -15,6 +17,8 @@ public enum RequestBuildError: Error, Equatable, Sendable, LocalizedError {
         case .emptyURL: "The request has no URL."
         case .invalidURL(let url): "Invalid URL: \(url)"
         case .fileNotFound(let path): "File not found: \(path)"
+        case .fileNotChosen(let path):
+            "Bee sends a file only once you chose it in Bee, and \(path) came with a collection. Choose the file in the request’s body, then send it again."
         case .invalidGraphQLVariables(let reason): "Invalid GraphQL variables: \(reason)"
         }
     }
@@ -57,10 +61,13 @@ public enum RequestBuilder {
     }
 
     /// Renders and assembles the request. `auth` is the effective authorization (see ``effectiveAuth(for:folders:collection:)``).
+    /// - Parameter chosenFiles: the paths the person chose in Bee (see `Workspace.chosenFiles`); a file the
+    ///   request names that is not one of them is not read. `nil` reads any.
     public static func build(
-        item: RequestItem, auth: AuthConfig, context: VariableContext, settings: AppSettings
+        item: RequestItem, auth: AuthConfig, context: VariableContext, settings: AppSettings,
+        chosenFiles: Set<String>? = nil
     ) throws(RequestBuildError) -> BuildOutput {
-        var renderer = Renderer(context: context)
+        var renderer = Renderer(context: context, chosenFiles: chosenFiles)
 
         // Address, with each `:name` segment replaced by its value
         let renderedURL = renderer.renderAddress(item.url, pathVariables: item.pathVariables)
@@ -107,7 +114,7 @@ public enum RequestBuilder {
                 addHeaderIfAbsent("Authorization", "Bearer \(clean)", shown: "Bearer \(cleanHeader(token.shown))")
             }
         case .basic:
-            let user = renderer.render(auth.basicUsername).text
+            let user = renderer.render(auth.basicUsername.value, isSecretSlot: true).text
             let password = renderer.render(auth.basicPassword.value, isSecretSlot: true).text
             if !user.isEmpty || !password.isEmpty {
                 addHeaderIfAbsent(
@@ -151,11 +158,18 @@ public enum RequestBuilder {
         // Without a secret, what is shown is the address exactly as it is sent.
         let shownURL = composedShown == composed ? url.absoluteString : unmasked(composedShown)
 
+        // A header shown otherwise than it is sent holds a secret; the authorization's always holds a credential.
+        var credentialHeaders = Set(zip(headers, shownHeaders).filter { $0.value != $1.value }.map { $0.0.name.lowercased() })
+        if auth.kind == .bearer || auth.kind == .basic { credentialHeaders.insert("authorization") }
+        if auth.kind == .apiKey, auth.apiKeyLocation == .header {
+            credentialHeaders.insert(cleanHeader(renderer.render(auth.apiKeyName).text).lowercased())
+        }
         let request = ResolvedRequest(
             method: item.method.rawValue, url: url, headers: headers, body: body.body,
             timeout: item.settings.timeout ?? settings.timeout,
             followRedirects: item.settings.followRedirects ?? settings.followRedirects,
-            verifyTLS: item.settings.verifyTLS ?? settings.verifyTLS
+            verifyTLS: item.settings.verifyTLS ?? settings.verifyTLS,
+            credentialHeaders: credentialHeaders
         )
         return BuildOutput(
             request: request, shownURL: shownURL, shownHeaders: shownHeaders, shownBody: body.shown,
@@ -181,9 +195,13 @@ public enum RequestBuilder {
 
     private struct Renderer {
         let context: VariableContext
+        let chosenFiles: Set<String>?
         private(set) var unresolved: [String] = []
 
-        init(context: VariableContext) { self.context = context }
+        init(context: VariableContext, chosenFiles: Set<String>? = nil) {
+            self.context = context
+            self.chosenFiles = chosenFiles
+        }
 
         /// - Parameter isSecretSlot: the template is the value of a secret row or of a credential field. Unless
         ///   it only refers to variables (which then decide by themselves), what is shown of it is the mask.
@@ -373,8 +391,10 @@ public enum RequestBuilder {
             .replacingOccurrences(of: "\n", with: "%0A")
     }
 
-    /// Renders a file path and checks that it names a readable regular file.
+    /// Renders a file path the person chose in Bee and checks that it names a readable regular file.
     private static func existingFile(template: String, renderer: inout Renderer) throws(RequestBuildError) -> (path: String, url: URL) {
+        let written = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let chosen = renderer.chosenFiles, !written.isEmpty, !chosen.contains(written) { throw .fileNotChosen(written) }
         let rendered = renderer.render(template)
         let path = (rendered.text.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
         var isDirectory: ObjCBool = false

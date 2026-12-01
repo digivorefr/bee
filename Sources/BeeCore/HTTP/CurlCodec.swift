@@ -51,8 +51,8 @@ public enum CurlCodec {
                 headers.append(("Authorization", "Bearer \(token)"))
             }
         case .basic:
-            if (!auth.basicUsername.isEmpty || !auth.basicPassword.value.isEmpty), !hasHeader("Authorization") {
-                options.append("-u \(quote("\(auth.basicUsername):\(slot(auth.basicPassword.value))"))")
+            if (!auth.basicUsername.value.isEmpty || !auth.basicPassword.value.isEmpty), !hasHeader("Authorization") {
+                options.append("-u \(quote("\(slot(auth.basicUsername.value)):\(slot(auth.basicPassword.value))"))")
             }
         case .apiKey:
             let value = slot(auth.apiKeyValue.value)
@@ -345,7 +345,7 @@ public enum CurlCodec {
         if let user {
             let pair = user.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             auth = AuthConfig(
-                kind: .basic, basicUsername: String(pair[0]),
+                kind: .basic, basicUsername: SecretField(value: String(pair[0])),
                 basicPassword: SecretField(value: pair.count > 1 ? String(pair[1]) : "")
             )
         } else if let token = parsed.bearer, !token.isEmpty {
@@ -359,7 +359,9 @@ public enum CurlCodec {
                       let data = Data(base64Encoded: header.value.dropFirst(6).trimmingCharacters(in: .whitespaces)),
                       let decoded = String(data: data, encoding: .utf8), decoded.contains(":") {
                 let pair = decoded.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-                auth = AuthConfig(kind: .basic, basicUsername: String(pair[0]), basicPassword: SecretField(value: String(pair[1])))
+                auth = AuthConfig(
+                    kind: .basic, basicUsername: SecretField(value: String(pair[0])), basicPassword: SecretField(value: String(pair[1]))
+                )
             } else {
                 rows.append(KeyValue(key: header.name, value: header.value, isSecret: true))
             }

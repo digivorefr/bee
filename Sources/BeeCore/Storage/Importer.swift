@@ -418,7 +418,7 @@ enum PostmanReader {
             return (AuthConfig(kind: .bearer, bearerToken: SecretField(value: fields["token"] ?? "")), nil)
         case "basic":
             return (AuthConfig(
-                kind: .basic, basicUsername: fields["username"] ?? "",
+                kind: .basic, basicUsername: SecretField(value: fields["username"] ?? ""),
                 basicPassword: SecretField(value: fields["password"] ?? "")
             ), nil)
         case "apikey":

@@ -235,6 +235,15 @@ private func jsonResponse(_ body: String, status: Int = 200) -> HTTPResponse {
 
         #expect(outcome.unresolvedVariables == ["missing"])
     }
+
+    @Test func aScriptRemovesOnlyTheVariablesItCouldSee() {
+        let environment = Environment(name: "Work", variables: [
+            Variable(name: "token", value: "prod-token"), Variable(name: "token", value: "staging-token", isEnabled: false),
+        ])
+        var workspace = Workspace(environments: [environment], activeEnvironmentID: environment.id)
+        workspace.apply([VariableChange(scope: .environment, name: "token", value: nil)], collectionID: nil)
+        #expect(workspace.environments[0].variables.map(\.value) == ["staging-token"])
+    }
 }
 
 @Suite struct RunnerSecretHardeningTests {

@@ -428,4 +428,30 @@ import Testing
         #expect(mapped.errorDescription?.contains("hunter2") == false)
         #expect(mapped.errorDescription?.contains("/secret") == false)
     }
+
+    @Test func aRedirectToAnotherServerDoesNotCarryTheCredentials() async throws {
+        try await withServer { first in
+            try await withServer { second in
+                // Another port of the same host is another origin.
+                let target = "/redirect?to=\(second.baseURL.absoluteString)/echo"
+                var sent = try request(first, target, headers: [
+                    HeaderEntry(name: "Authorization", value: "Bearer secret"), HeaderEntry(name: "X-Api-Key", value: "k"),
+                    HeaderEntry(name: "X-Row", value: "secret-row"), HeaderEntry(name: "X-Trace", value: "abc"),
+                ])
+                sent.credentialHeaders = ["x-row"]
+                let echoed = try echo(try await URLSessionTransport().send(sent))
+                #expect(echoed.headers["authorization"] == nil)
+                #expect(echoed.headers["x-api-key"] == nil)
+                #expect(echoed.headers["x-row"] == nil)
+                #expect(echoed.headers["x-trace"] == "abc")
+
+                // A body is not sent again elsewhere, and an agent's send does not leave its origin.
+                let posted = try request(first, target + "&status=307", method: "POST", body: .data(Data("{\"p\": 1}".utf8)))
+                #expect(try await URLSessionTransport().send(posted).statusCode == 307)
+                var staying = try request(first, target)
+                staying.staysOnOrigin = true
+                #expect(try await URLSessionTransport().send(staying).statusCode == 302)
+            }
+        }
+    }
 }

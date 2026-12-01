@@ -18,6 +18,8 @@ final class AgentModel {
         var content: String?
         /// Offers "Allow until Bee quits" beside "Allow".
         var offersUntilQuit: Bool
+        /// Asks whether a program may use Bee at all: one answer stands for all such questions of that program.
+        fileprivate var introduces = false
         /// Who asks, and on which connection: a program that leaves takes its question with it.
         fileprivate let program: String
         fileprivate let connection: UUID
@@ -224,16 +226,14 @@ final class AgentModel {
         return nil
     }
 
-    /// The variables a fork takes a value from and its original does not, and those among them that are
-    /// secret in any environment: a secret is the person's to place in a request.
+    /// The variables a fork takes a value from and its original does not, and the variables that may hold a
+    /// secret it puts where its original does not: a secret is the person's to place in a request. Only what
+    /// is sent counts, and a value may hold `{{names}}` itself: every variable the request ends up reading.
     private func addedVariables(in item: RequestItem, since original: RequestItem, collection: Collection) -> (all: [String], secret: [String]) {
         guard let model else { return ([], []) }
-        // A value may hold `{{names}}` itself: what counts is every variable the request ends up reading.
         let scopes = model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals
-        let before = AgentReader.variables(reachedFrom: AgentReader.variables(in: original), among: scopes)
-        let added = AgentReader.variables(reachedFrom: AgentReader.variables(in: item), among: scopes).subtracting(before).sorted()
-        let secret = Set(scopes.filter(\.isSecret).map(\.name))
-        return (added, added.filter(secret.contains))
+        let added = AgentReader.variables(in: item, among: scopes).subtracting(AgentReader.variables(in: original, among: scopes))
+        return (added.sorted(), AgentReader.secretsOutOfPlace(in: item, original: original, among: scopes))
     }
 
     private static func named(_ variables: [String]) -> String {
@@ -247,12 +247,16 @@ final class AgentModel {
         "“\(AgentReader.oneLine(name, limit: 120))”"
     }
 
-    /// The values of every variable a request of this collection may read, in any environment: what Bee
-    /// itself says of a failure or a test can spell one, and is masked.
+    /// The values of every variable a request of this collection may read, in any environment, and the host
+    /// of each one that is an address: what Bee itself says of a failure or a test can spell one, and is masked.
     private func variableValues(for collection: Collection) -> Redactor {
         guard let model else { return Redactor(secrets: []) }
-        let variables = model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals
-        return Redactor(secrets: variables.map(\.value))
+        let values = (model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals).map(\.value)
+        let hosts = values.compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }.flatMap { url -> [String] in
+            guard let host = url.host(), !host.isEmpty else { return [] }
+            return url.port.map { [host, "\(host):\($0)"] } ?? [host]
+        }
+        return Redactor(secrets: values + hosts)
     }
 
     /// The names under which the authorization of a request, of its folders and of its collection puts a
@@ -299,12 +303,17 @@ final class AgentModel {
             let allowed = await ask(
                 title: "Let this program use Bee?",
                 detail: "\(AgentReader.oneLine(identity))\nIt calls itself “\(call.client)”. It will be able to \(Self.describe(model.settings.agentAccess)) in the collections you opened to agents. Secret values are never given to it.\(lasting)",
-                content: nil, offersUntilQuit: false, program: identity, connection: connection
+                content: nil, offersUntilQuit: false, program: identity, connection: connection, introduces: true
             )
             guard model.settings.agentsEnabled else { return refuse(turnedOff) }
             guard let allowed else { return refuse("Bee could not ask the person about this program. Try again later.") }
-            guard allowed != .deny else {
+            // Calls made at once each asked: the first answer stands for the others, and a refusal is never
+            // undone by an agreement given to another of them.
+            guard allowed != .deny, !deniedPrograms.contains(identity) else {
                 deniedPrograms.insert(identity)
+                allowedUntilQuit.remove(identity)
+                model.settings.agentPrograms.removeAll { $0 == identity }
+                settleIntroductions(of: identity, with: .deny)
                 return refuse(turnedAway)
             }
             if program.canBeRemembered {
@@ -312,6 +321,7 @@ final class AgentModel {
             } else {
                 allowedUntilQuit.insert(identity)
             }
+            settleIntroductions(of: identity, with: allowed)
         }
         guard tool.access <= model.settings.agentAccess else {
             return refuse("The person has not allowed agents to do this in Bee (Settings › Agents).")
@@ -413,6 +423,10 @@ final class AgentModel {
         let headers = item.headers.count { $0.isEnabled && !$0.key.isEmpty }
         if headers > 0 { parts.append(headers == 1 ? "1 header" : "\(headers) headers") }
         if item.body.mode != .none { parts.append("a body") }
+        let files = item.body.mode == .binary ? [item.body.binaryPath]
+            : item.body.mode == .formData ? item.body.formData.filter { $0.isEnabled && $0.kind == .file }.map(\.value) : []
+        let named = files.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if !named.isEmpty { parts.append("the file\(named.count == 1 ? "" : "s") \(named.map { AgentReader.oneLine($0, limit: 200) }.joined(separator: ", ")) from this Mac") }
         let folders = found.collection.ancestry(of: item.id) ?? []
         let scripts = [item.preRequestScript, item.postResponseScript, found.collection.preRequestScript, found.collection.postResponseScript]
             + folders.flatMap { [$0.preRequestScript, $0.postResponseScript] }
@@ -506,7 +520,7 @@ final class AgentModel {
         // What this send brings back and no other: the person may send the same request right after, or
         // reveal what its response hides.
         let sent = await withCheckedContinuation { (continuation: CheckedContinuation<AppModel.Sent, Never>) in
-            model.send(session, with: sentWith()) { continuation.resume(returning: $0) }
+            model.send(session, with: sentWith(), staysOnOrigin: true) { continuation.resume(returning: $0) }
         }
         log(name, call.tool, "Sent: \(found.fork?.name ?? found.item.name)")
         // What it was given, it may read again: the rest of a long body.
@@ -522,12 +536,14 @@ final class AgentModel {
     /// only what follows it. `received` says when, for a response read again.
     private nonisolated static func report(_ sent: AppModel.Sent, hiding values: Redactor, from offset: Int = 0, received: String? = nil) -> String {
         let outcome = sent.outcome
-        if let response = sent.masked, offset > 0 {
+        // What the server handed out as a credential is the person's, like the secrets they gave.
+        let masked = sent.masked.map(AgentReader.withoutIssuedCredentials)
+        if let response = masked, offset > 0 {
             return (["Status: \(response.statusCode) \(response.statusText)"] + AgentReader.body(response.body, from: offset)).joined(separator: "\n")
         }
         var lines = ["Sent with \(sent.environmentName.map { "the environment “\($0)”" } ?? "no environment")."]
         if let received { lines.append("Received at \(received); nothing was sent again.") }
-        if let response = sent.masked {
+        if let response = masked {
             lines.append("Status: \(response.statusCode) \(response.statusText)")
             lines.append("Time: \(Int((response.duration * 1000).rounded())) ms")
             lines.append("Headers:")
@@ -538,8 +554,9 @@ final class AgentModel {
         }
         if !outcome.tests.isEmpty {
             lines.append("Tests:")
+            // Masked whole first, then cut: a value cut short would no longer be recognized.
             lines += outcome.tests.map { test in
-                "  \(test.passed ? "passed" : "failed"): \(test.name)\(test.message.map { " (\(values.redact($0)))" } ?? "")"
+                "  \(test.passed ? "passed" : "failed"): \(test.name)\(test.message.map { " (\(AgentReader.oneLine(values.redact($0), limit: 300)))" } ?? "")"
             }
         }
         if !outcome.unresolvedVariables.isEmpty {
@@ -734,7 +751,8 @@ final class AgentModel {
     /// Puts a question to the person. `nil` when they did not answer it: the program gave up, too many of
     /// its questions are waiting already, or nobody answered for a long time.
     private func ask(
-        title: String, detail: String, content: String?, offersUntilQuit: Bool, program: String, connection: UUID
+        title: String, detail: String, content: String?, offersUntilQuit: Bool, program: String, connection: UUID,
+        introduces: Bool = false
     ) async -> Question.Answer? {
         #if DEBUG
         if ProcessInfo.processInfo.environment["BEE_AGENT_AUTOALLOW"] == "1" { return .once }
@@ -744,17 +762,30 @@ final class AgentModel {
               pending.count(where: { $0.program == program }) < Self.questionsPerProgram else { return nil }
         NSApp.requestUserAttention(.informationalRequest)
         return await withCheckedContinuation { continuation in
-            let asked = Question(
+            var asked = Question(
                 title: title, detail: detail, content: content, offersUntilQuit: offersUntilQuit, program: program, connection: connection
             ) {
                 continuation.resume(returning: $0)
             }
+            asked.introduces = introduces
             if question == nil { question = asked } else { waiting.append(asked) }
             Task { [weak self] in
                 try? await Task.sleep(for: Self.questionLifetime)
                 self?.settle(asked.id, with: nil)
             }
         }
+    }
+
+    /// The question is on screen now: it takes no answer for a moment from now, not from when it was asked.
+    /// It may have waited behind another sheet, where a click meant for that one would have answered it.
+    func questionAppeared(_ id: UUID) {
+        if question?.id == id { questionShownAt = Date() }
+    }
+
+    /// The other questions asking whether this program may use Bee, answered as one was.
+    private func settleIntroductions(of program: String, with answer: Question.Answer) {
+        let others = ((question.map { [$0] } ?? []) + waiting).filter { $0.introduces && $0.program == program }
+        others.forEach { settle($0.id, with: answer) }
     }
 
     /// The person's answer to the question they were shown; the next one, if any, takes its place. An

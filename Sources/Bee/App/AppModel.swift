@@ -243,6 +243,8 @@ final class AppModel {
     private(set) var history: [HistoryEntry] = []
     private(set) var vaultState: VaultState = .unlocked
     private(set) var isLoaded = false
+    /// True while the Keychain is asked for the key again.
+    private(set) var isUnlocking = false
     var selection: SidebarSelection?
     var notice: Notice?
 
@@ -259,6 +261,8 @@ final class AppModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The folder where each collection has its file, once the settings said where it is.
     @ObservationIgnored private var collectionFiles: CollectionFolder?
+    /// Collections whose own file could not be opened: their file in the collections folder is left alone.
+    @ObservationIgnored private var withheldCollections: Set<UUID> = []
     @ObservationIgnored private var lastRevealAuthorization: Date?
     @ObservationIgnored private var isRevealGateChangeAuthorized = false
     @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
@@ -284,27 +288,38 @@ final class AppModel {
 
     func load() async {
         guard !isLoaded else { return }
-        let loaded = await store.load()
-        workspace = loaded.isFirstLaunch ? SampleData.workspace() : loaded.workspace
+        await adopt(store.load())
+    }
+
+    /// Puts in place what the store read: at launch, and again once the data is unlocked. Locked, nothing
+    /// was opened: the window says so, and nothing can change until the key is there.
+    private func adopt(_ loaded: LoadedWorkspace) async {
+        // Changes are refused meanwhile, and the settings are put back as saved, not changed by the person.
+        isLoaded = false
         vaultState = loaded.vaultState
-        // Forks catch up with what their originals became. Not while secrets are locked: blank values
-        // would make a secret the fork changed look untouched.
-        settings = await store.loadSettings()
-        // The collection files: what changed in them since the last time comes in, and a file Bee
-        // does not know yet is a new collection.
-        let files = CollectionFolder(
-            folder: collectionsFolderURL, stateFile: environment.dataDirectory.appendingPathComponent("collection-files.json"),
-            usesTrash: !environment.isEphemeral
-        )
-        collectionFiles = files
-        // Not while secrets are locked: a secret a file brings would be taken out of the file without
-        // reaching the vault. The folder is read once they are unlocked.
-        let reading = isVaultLocked ? nil : await files.read(into: workspace.collections, reserved: identifiersOutsideCollections)
-        if let reading { workspace.collections = reading.applied(to: workspace.collections) }
-        if !isVaultLocked { workspace.forksFollowOriginals() }
+        workspace = loaded.isFirstLaunch ? SampleData.workspace() : loaded.workspace
+        settings = loaded.settings
+        withheldCollections = loaded.withheldCollections
         history = await store.loadHistory()
+        var reading: CollectionFolder.Reading?
+        if !isVaultLocked {
+            // The collection files: what changed in them since the last time comes in, and a file Bee
+            // does not know yet is a new collection.
+            let files = CollectionFolder(
+                folder: collectionsFolderURL, stateFile: environment.dataDirectory.appendingPathComponent("collection-files.json"),
+                usesTrash: !environment.isEphemeral
+            )
+            collectionFiles = files
+            reading = await files.read(
+                into: workspace.collections, reserved: identifiersOutsideCollections, withheld: withheldCollections
+            )
+            if let reading { workspace.collections = reading.applied(to: workspace.collections) }
+            // Forks catch up with what their originals became.
+            workspace.forksFollowOriginals()
+        }
         isLoaded = true
         agents.settingsChanged()
+        guard !isVaultLocked else { return }
         // Every collection gets its file, and what the folder brought in is kept here.
         if loaded.isFirstLaunch || reading?.changed == true { scheduleSave() } else { await writeCollectionFiles() }
         if let warning = reading?.warnings.first { notice = Notice(kind: .error, message: warning) }
@@ -320,6 +335,7 @@ final class AppModel {
         if let warning = loaded.warnings.first {
             notice = Notice(kind: .error, message: warning)
         }
+        repairSelection()
         if selection == nil, let first = workspace.collections.first?.allRequests.first {
             selection = .request(first.id)
         }
@@ -413,7 +429,9 @@ final class AppModel {
 
     func readCollectionFiles() async {
         guard isLoaded, let collectionFiles, !isVaultLocked else { return }
-        let reading = await collectionFiles.read(into: workspace.collections, reserved: identifiersOutsideCollections)
+        let reading = await collectionFiles.read(
+            into: workspace.collections, reserved: identifiersOutsideCollections, withheld: withheldCollections
+        )
         if let warning = reading.warnings.first { notice = Notice(kind: .error, message: warning) }
         // The folder was read while the person may have gone on working: what it brought is merged into
         // the collections as they are now, and what was changed here meanwhile stays.
@@ -444,7 +462,16 @@ final class AppModel {
     }
 
     /// Every change to the workspace goes through here so it is saved.
+    /// Refused while the data is locked or still being read: the workspace held then is about to be replaced,
+    /// and a change made to it would be lost without a word.
     private func mutate(_ body: (inout Workspace) -> Void) {
+        guard isLoaded, !isVaultLocked else {
+            notice = Notice(
+                kind: .error,
+                message: isVaultLocked ? "Your data is locked: unlock it first." : "Bee is still opening your data: try again in a moment."
+            )
+            return
+        }
         body(&workspace)
         scheduleSave()
     }
@@ -470,20 +497,26 @@ final class AppModel {
         return false
     }
 
-    /// Tries again to read the secrets (the person may have denied the Keychain prompt).
+    /// The sentence that says why the data is locked, `nil` when it is not.
+    var vaultLockReason: String? {
+        if case .locked(let reason) = vaultState { return reason }
+        return nil
+    }
+
+    /// Asks the Keychain for the key again (the person may have denied the first prompt); once it is there,
+    /// everything is read again. One try at a time: a second one would put in place what it read, perhaps
+    /// before the key came, over what the first one read.
     func retryVaultUnlock() async {
-        saveTask?.cancel()
-        let (hydrated, state) = await store.unlockVault(hydrating: workspace)
-        vaultState = state
-        if state == .unlocked {
-            workspace = hydrated
-            workspace.forksFollowOriginals()
-            history = await store.loadHistory()
-            secureCredentialVariables()
-            for session in sessions.values { refresh(session) }
-            repairSelection()
-            scheduleSave()
+        guard isVaultLocked, !isUnlocking else { return }
+        isUnlocking = true
+        defer { isUnlocking = false }
+        let loaded = await store.unlockVault()
+        guard loaded.vaultState == .unlocked else {
+            vaultState = loaded.vaultState
+            return
         }
+        await adopt(loaded)
+        for session in sessions.values { refresh(session) }
     }
 
     /// True when one request only has this identifier in all of Bee: no other collection, fork or one-off
@@ -532,7 +565,10 @@ final class AppModel {
         }
         var followers: [UUID] = []
         let isLocked = isVaultLocked
+        // A file the person names here is one they chose: only those are sent.
+        let named = session.item.filePaths.subtracting(locate(session.id)?.item.filePaths ?? [])
         mutate { workspace in
+            workspace.chosenFiles.formUnion(named)
             if workspace.updateFork(session.item) { return }
             if let collectionID = session.collectionID,
                let index = workspace.collections.firstIndex(where: { $0.id == collectionID }) {
@@ -584,10 +620,14 @@ final class AppModel {
     }
 
     /// Turning a secret back into a plain value would draw it. Unless the person just authenticated,
-    /// the value is cleared instead, so unticking "secret" can never be a way to read one.
+    /// the value is cleared instead, so unticking "secret" can never be a way to read one. A value that is
+    /// only `{{placeholders}}` draws nothing: it stays, as the lock lets it go without asking.
     private func guardingSecrets(in item: RequestItem, previous: RequestItem) -> RequestItem {
         guard !isRevealAuthorized else { return item }
-        let downgraded = Set(previous.secretSlots().keys).subtracting(item.secretSlots().keys)
+        let wasSecret = previous.secretSlots()
+        let downgraded = Set(wasSecret.keys).subtracting(item.secretSlots().keys).filter { id in
+            Self.drawsASecret(wasSecret[id] ?? "")
+        }
         guard !downgraded.isEmpty else { return item }
         var item = item
         func clear(_ rows: inout [KeyValue]) {
@@ -605,13 +645,18 @@ final class AppModel {
 
     private func guardingSecrets(in variables: [Variable], previous: [Variable]) -> [Variable] {
         guard !isRevealAuthorized else { return variables }
-        let wasSecret = Set(previous.filter(\.isSecret).map(\.id))
+        let wasSecret = Set(previous.filter { $0.isSecret && Self.drawsASecret($0.value) }.map(\.id))
         return variables.map { variable in
             guard wasSecret.contains(variable.id), !variable.isSecret else { return variable }
             var variable = variable
             variable.value = ""
             return variable
         }
+    }
+
+    /// True when showing the value would show a secret: it is not empty, and not only `{{placeholders}}`.
+    private static func drawsASecret(_ value: String) -> Bool {
+        !value.isEmpty && !TemplateEngine.isPlaceholderOnly(value)
     }
 
     // MARK: Variables
@@ -740,7 +785,9 @@ final class AppModel {
     /// What an agent changes in a fork an agent suggested. False when it is no longer one to revise: the
     /// person edited it, it is being sent, or it is gone.
     func reviseFork(_ forkID: UUID, named name: String, changed: RequestItem, by agent: String) -> Bool {
-        guard !isVaultLocked, workspace.fork(id: forkID)?.proposedBy != nil, sessions[forkID]?.isSending != true else { return false }
+        // Not while the person reviews its merge: what they merge is what they read.
+        guard !isVaultLocked, workspace.fork(id: forkID)?.proposedBy != nil, sessions[forkID]?.isSending != true,
+              ShellState.shared.mergingFork != forkID else { return false }
         mutate { workspace in
             workspace.suggest(changed, inFork: forkID, by: agent)
             workspace.renameFork(forkID, to: name)
@@ -1121,14 +1168,15 @@ final class AppModel {
     /// Sends with the given environment, which need not be the active one (an agent names the one it
     /// sends with): the one the person works with stays as it is. `done` is told what this send brought
     /// back, and nothing when the request was already being sent.
-    func send(_ session: RequestSession, with environmentID: UUID?, done: ((Sent) -> Void)? = nil) {
+    /// `staysOnOrigin`: a redirect to another origin is not followed (an agent's send goes where the person agreed).
+    func send(_ session: RequestSession, with environmentID: UUID?, staysOnOrigin: Bool = false, done: ((Sent) -> Void)? = nil) {
         guard !session.isSending else { return }
         var sent = workspace
         sent.activeEnvironmentID = environmentID
         // A fork is sent from the place of its original: same folders, authorization and scripts.
         let input = RunInput(
             item: session.item, collectionID: session.collectionID, workspace: sent, settings: settings,
-            placeID: workspace.fork(id: session.id)?.originID
+            placeID: workspace.fork(id: session.id)?.originID, staysOnOrigin: staysOnOrigin
         )
         let environmentName = sent.activeEnvironment?.name
         session.isSending = true

@@ -146,6 +146,19 @@ public extension Collection {
         return result
     }
 
+    /// The identifier of every folder and request it holds, at any depth.
+    var nodeIDs: Set<UUID> {
+        var ids: Set<UUID> = []
+        func walk(_ nodes: [CollectionNode]) {
+            for node in nodes {
+                ids.insert(node.id)
+                walk(node.children ?? [])
+            }
+        }
+        walk(items)
+        return ids
+    }
+
     func node(id: UUID) -> CollectionNode? {
         func search(_ nodes: [CollectionNode]) -> CollectionNode? {
             for node in nodes {
@@ -354,10 +367,14 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
     public var scratchRequests: [RequestItem]
     /// Copies of collection requests to try things on. Kept on this Mac only, never in a collection.
     public var forks: [RequestFork]
+    /// The local files the person named in Bee itself, by path as written: a request sends a file only once
+    /// it is one of them. A path that came with an imported or shared collection is not, whatever it names.
+    public var chosenFiles: Set<String>
 
     public init(
         collections: [Collection] = [], environments: [Environment] = [], globals: [Variable] = [],
-        activeEnvironmentID: UUID? = nil, scratchRequests: [RequestItem] = [], forks: [RequestFork] = []
+        activeEnvironmentID: UUID? = nil, scratchRequests: [RequestItem] = [], forks: [RequestFork] = [],
+        chosenFiles: Set<String> = []
     ) {
         self.collections = collections
         self.environments = environments
@@ -365,10 +382,11 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
         self.activeEnvironmentID = activeEnvironmentID
         self.scratchRequests = scratchRequests
         self.forks = forks
+        self.chosenFiles = chosenFiles
     }
 
     private enum CodingKeys: String, CodingKey {
-        case collections, environments, globals, activeEnvironmentID, scratchRequests, forks
+        case collections, environments, globals, activeEnvironmentID, scratchRequests, forks, chosenFiles
     }
 
     public init(from decoder: Decoder) throws {
@@ -379,6 +397,7 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
         activeEnvironmentID = try container.decodeIfPresent(UUID.self, forKey: .activeEnvironmentID)
         scratchRequests = try container.decodeIfPresent([RequestItem].self, forKey: .scratchRequests) ?? []
         forks = try container.decodeIfPresent([RequestFork].self, forKey: .forks) ?? []
+        chosenFiles = try container.decodeIfPresent(Set<String>.self, forKey: .chosenFiles) ?? []
     }
 
     public var activeEnvironment: Environment? {
@@ -406,7 +425,7 @@ public struct Workspace: Hashable, Sendable, Codable, SecretContaining {
             for index in variables.indices {
                 let variable = variables[index]
                 let value = variable.value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !variable.isSecret, !value.isEmpty, value.wholeMatch(of: /\{\{[^{}]+\}\}/) == nil,
+                guard !variable.isSecret, !value.isEmpty, !TemplateEngine.isPlaceholderOnly(value),
                       CredentialHeuristics.looksSensitive(name: variable.name) else { continue }
                 variables[index].isSecret = true
                 secured.append("\(variable.name) (\(place))")

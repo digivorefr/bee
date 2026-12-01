@@ -4,8 +4,11 @@ import Foundation
 /// (resolved addresses, console lines, error messages, response excerpts).
 ///
 /// A secret is found in clear and in its usual transport forms:
-/// - percent-encoded, whatever the encoder (any byte may be `%XX` in either case, a space may be `+`);
-/// - escaped inside a JSON string (with or without `\/`, with or without `\uXXXX` for non-ASCII);
+/// - escaped byte by byte, whatever the encoder and however the escapes mix: `%XX` in either case, once
+///   or twice (`%252B`), `+` for a space, the escapes of a JSON string (`\/`, `\"`, `\\`, `\u002B` in
+///   either case) and HTML character references (`&#43;`, `&#x2B;`, `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`);
+/// - escaped inside a JSON string with `\uXXXX` for what is not ASCII;
+/// - in UTF-16 (either byte order) and in Latin-1, for a server that answers in another charset;
 /// - Base64 of the value, standard or URL-safe alphabet, alone or inside a longer Base64 payload
 ///   (such as the `user:password` of a Basic authorization header).
 ///
@@ -22,6 +25,8 @@ public struct Redactor: Sendable {
     private static let percent = UInt8(ascii: "%")
     private static let plus = UInt8(ascii: "+")
     private static let space = UInt8(ascii: " ")
+    private static let backslash = UInt8(ascii: "\\")
+    private static let ampersand = UInt8(ascii: "&")
 
     /// Every byte sequence to mask.
     private let needles: [[UInt8]]
@@ -48,7 +53,7 @@ public struct Redactor: Sendable {
         var canStart = byFirstByte.map { !$0.isEmpty }
         if !needles.isEmpty {
             // An escape can stand for any first byte, and "+" for a space.
-            canStart[Int(Self.percent)] = true
+            for escape in [Self.percent, Self.backslash, Self.ampersand] { canStart[Int(escape)] = true }
             canStart[Int(Self.plus)] = canStart[Int(Self.plus)] || canStart[Int(Self.space)]
         }
 
@@ -130,16 +135,14 @@ public struct Redactor: Sendable {
             }
         }
         tryNeedles(startingWith: byte)
-        if byte == Self.percent, let decoded = Self.decodedByte(in: text, at: index), decoded != byte {
-            tryNeedles(startingWith: decoded)
-        } else if byte == Self.plus {
-            tryNeedles(startingWith: Self.space)
+        for escape in Self.escapes(in: text, at: index) where escape.byte != byte {
+            tryNeedles(startingWith: escape.byte)
         }
         return furthest
     }
 
-    /// Matches the needle against the text, accepting any needle byte written as `%XX` and a space
-    /// written as `+`. Returns the text index after the match.
+    /// Matches the needle against the text, accepting any needle byte written through an escape (see
+    /// ``escapes(in:at:)``). Returns the text index after the match.
     private static func match(
         _ needle: [UInt8], from needleStart: Int, in text: UnsafeBufferPointer<UInt8>, at textStart: Int
     ) -> Int? {
@@ -148,21 +151,100 @@ public struct Redactor: Sendable {
         while needleIndex < needle.count {
             guard textIndex < text.count else { return nil }
             let expected = needle[needleIndex]
-            let actual = text[textIndex]
-            if actual == percent, decodedByte(in: text, at: textIndex) == expected {
-                if expected != percent {
-                    needleIndex += 1
-                    textIndex += 3
-                    continue
+            let escaped = escapes(in: text, at: textIndex).filter { $0.byte == expected }
+            if text[textIndex] == expected {
+                // The byte itself, or an escape that starts with it and spells it ("%25", "&amp;", "\\"):
+                // the escape is tried first.
+                for escape in escaped where escape.length > 1 {
+                    if let end = match(needle, from: needleIndex + 1, in: text, at: textIndex + escape.length) { return end }
                 }
-                // "%25" is either an escaped "%" or the secret's own characters: try the escape first.
-                if let end = match(needle, from: needleIndex + 1, in: text, at: textIndex + 3) { return end }
+                needleIndex += 1
+                textIndex += 1
+                continue
             }
-            guard actual == expected || (expected == space && actual == plus) else { return nil }
+            guard let first = escaped.first else { return nil }
+            for escape in escaped.dropFirst() {
+                if let end = match(needle, from: needleIndex + 1, in: text, at: textIndex + escape.length) { return end }
+            }
             needleIndex += 1
-            textIndex += 1
+            textIndex += first.length
         }
         return textIndex
+    }
+
+    /// What the text may stand for at `index` through an escape: each byte it spells, with how many text bytes
+    /// spell it. `%XX` once or twice percent-encoded, `+` for a space, the escapes of a JSON string and HTML
+    /// character references. Only bytes of ASCII: what is not ASCII is matched through its whole forms.
+    private static func escapes(in text: UnsafeBufferPointer<UInt8>, at index: Int) -> [(byte: UInt8, length: Int)] {
+        switch text[index] {
+        case percent:
+            guard let once = decodedByte(in: text, at: index) else { return [] }
+            if once == percent, let twice = decodedByte(in: text, at: index + 2) { return [(once, 3), (twice, 5)] }
+            return [(once, 3)]
+        case plus:
+            return [(space, 1)]
+        case backslash:
+            guard index + 1 < text.count else { return [] }
+            let next = text[index + 1]
+            switch next {
+            case UInt8(ascii: "/"), UInt8(ascii: "\""), backslash:
+                return [(next, 2)]
+            case UInt8(ascii: "u"):
+                guard let value = number(in: text, from: index + 2, digits: 4...4, radix: 16), value < 0x80 else { return [] }
+                return [(UInt8(value), 6)]
+            default:
+                return []
+            }
+        case ampersand:
+            return characterReference(in: text, at: index).map { [$0] } ?? []
+        default:
+            return []
+        }
+    }
+
+    private static let namedReferences: [(name: [UInt8], byte: UInt8)] = [
+        ("amp;", "&"), ("lt;", "<"), ("gt;", ">"), ("quot;", "\""), ("apos;", "'"),
+    ].map { (Array($0.0.utf8), UInt8(ascii: $0.1)) }
+
+    /// The ASCII byte an HTML character reference at `index` spells (`&#43;`, `&#x2B;`, `&amp;`), and its length.
+    private static func characterReference(in text: UnsafeBufferPointer<UInt8>, at index: Int) -> (byte: UInt8, length: Int)? {
+        guard index + 1 < text.count else { return nil }
+        if text[index + 1] == UInt8(ascii: "#") {
+            let isHex = index + 2 < text.count && (text[index + 2] | 0x20) == UInt8(ascii: "x")
+            let start = index + (isHex ? 3 : 2)
+            var end = start
+            while end < text.count, end - start < 7, (isHex ? hexValue(text[end]) : decimalValue(text[end])) != nil { end += 1 }
+            guard end > start, end < text.count, text[end] == UInt8(ascii: ";"),
+                  let value = number(in: text, from: start, digits: (end - start)...(end - start), radix: isHex ? 16 : 10),
+                  value < 0x80 else { return nil }
+            return (UInt8(value), end + 1 - index)
+        }
+        for reference in namedReferences where index + reference.name.count < text.count {
+            if text[(index + 1)...(index + reference.name.count)].elementsEqual(reference.name) {
+                return (reference.byte, reference.name.count + 1)
+            }
+        }
+        return nil
+    }
+
+    /// The number written with exactly as many digits as `digits` allows, from `start`.
+    private static func number(
+        in text: UnsafeBufferPointer<UInt8>, from start: Int, digits: ClosedRange<Int>, radix: UInt32
+    ) -> UInt32? {
+        guard start + digits.lowerBound <= text.count else { return nil }
+        var value: UInt32 = 0
+        var count = 0
+        while count < digits.upperBound, start + count < text.count {
+            let byte = text[start + count]
+            guard let digit = radix == 16 ? hexValue(byte) : decimalValue(byte) else { break }
+            value = value * radix + UInt32(digit)
+            count += 1
+        }
+        return digits.contains(count) ? value : nil
+    }
+
+    private static func decimalValue(_ byte: UInt8) -> UInt8? {
+        (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) ? byte - UInt8(ascii: "0") : nil
     }
 
     /// The byte written as `%XX` at `index`, or `nil` when the text holds no valid escape there.

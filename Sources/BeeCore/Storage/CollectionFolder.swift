@@ -97,9 +97,12 @@ public actor CollectionFolder {
     /// collection. A file is put in Bee's own form right away (identifiers added, secret values taken out),
     /// so the next reading finds the same requests.
     ///
-    /// - Parameter reserved: identifiers held outside the collections (forks, one-off requests): a file
-    ///   cannot give one of them to a request of its own.
-    public func read(into local: [Collection], reserved: Set<UUID> = []) -> Reading {
+    /// - Parameters:
+    ///   - reserved: identifiers held outside the collections (forks, one-off requests): a file cannot give
+    ///     one of them to a request of its own.
+    ///   - withheld: collections whose own data could not be opened. Their file is left alone: taken in, it
+    ///     would be saved over what may still be recovered.
+    public func read(into local: [Collection], reserved: Set<UUID> = [], withheld: Set<UUID> = []) -> Reading {
         confirmed.formUnion(local.map(\.id))
         var incoming: [Incoming] = []
         var warnings: [String] = []
@@ -112,22 +115,25 @@ public actor CollectionFolder {
         // An identifier names one folder or request in all of Bee: a file that repeats one of another
         // collection gets a new one.
         var held: [UUID: Set<UUID>] = [:]
-        for collection in local {
-            var ids: Set<UUID> = []
-            func collect(_ nodes: [CollectionNode]) {
-                for node in nodes {
-                    ids.insert(node.id)
-                    collect(node.children ?? [])
-                }
-            }
-            collect(collection.items)
-            held[collection.id] = ids
+        for collection in local { held[collection.id] = collection.nodeIDs }
+        // A file that changed holds what its collection holds now: a request moved from one file to another
+        // keeps its identifier, which the collection it left no longer holds.
+        for url in listed {
+            let name = url.lastPathComponent
+            guard let data = try? Data(contentsOf: url), known[name] != data, unreadable[name] != data,
+                  let document = try? CollectionFile.document(in: data), !PostmanReader.guessesSecrets(in: document),
+                  let id = CollectionFile.identifier(of: document), held[id] != nil,
+                  let file = try? CollectionFile.collection(in: document) else { continue }
+            held[id] = file.nodeIDs
         }
 
         for url in listed {
             let name = url.lastPathComponent
             guard let data = try? Data(contentsOf: url), unreadable[name] != data else { continue }
+            // It changed since Bee said it could not be read: it is looked at again.
+            unreadable[name] = nil
             let owner = names.first(where: { $0.value == name })?.key
+            if let owner, withheld.contains(owner) { continue }
             // As Bee left it, and its collection is here, or was deleted here: the next writing clears it.
             if known[name] == data || readAsIs[name] == data, let owner, confirmed.contains(owner) { continue }
 
@@ -136,6 +142,7 @@ public actor CollectionFolder {
             do {
                 var read = try CollectionFile.document(in: data)
                 var id = CollectionFile.identifier(of: read)
+                if let id, withheld.contains(id) { continue }
                 // In a file of another tool, identifiers are that tool's: requests are told by name and place.
                 let foreign = PostmanReader.guessesSecrets(in: read)
                 let unknown = id.map { fileID in names[fileID] == nil && !local.contains { $0.id == fileID } } ?? true
@@ -156,15 +163,7 @@ public actor CollectionFolder {
                 )
                 file = try CollectionFile.collection(in: document)
                 // What this file now holds is taken for the files read after it.
-                var ids: Set<UUID> = []
-                func collect(_ nodes: [CollectionNode]) {
-                    for node in nodes {
-                        ids.insert(node.id)
-                        collect(node.children ?? [])
-                    }
-                }
-                collect(file.items)
-                held[file.id, default: []].formUnion(ids)
+                held[file.id, default: []].formUnion(file.nodeIDs)
             } catch {
                 // Left as it is, and said once: the person may be in the middle of editing it. What Bee knew
                 // of the file stays, to tell what changed once it can be read again.
@@ -172,7 +171,6 @@ public actor CollectionFolder {
                 warnings.append("“\(name)” in the collections folder cannot be read as a collection. Bee leaves it as it is.")
                 continue
             }
-            unreadable[name] = nil
 
             if let previous = names[file.id], previous != name, known[name] == nil, let moved = known[previous] {
                 // Renamed by someone: what Bee knew of the file goes with it.

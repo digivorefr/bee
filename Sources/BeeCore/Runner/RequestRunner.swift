@@ -11,15 +11,20 @@ public struct RunInput: Sendable {
     /// with the folders, the authorization and the scripts its original inherits. `nil` for a request
     /// that is in the collection itself.
     public var placeID: UUID?
+    /// True when a redirect to another origin is not followed: what an agent asked to send goes where the
+    /// person agreed it goes.
+    public var staysOnOrigin: Bool
 
     public init(
-        item: RequestItem, collectionID: UUID?, workspace: Workspace, settings: AppSettings, placeID: UUID? = nil
+        item: RequestItem, collectionID: UUID?, workspace: Workspace, settings: AppSettings, placeID: UUID? = nil,
+        staysOnOrigin: Bool = false
     ) {
         self.item = item
         self.collectionID = collectionID
         self.workspace = workspace
         self.settings = settings
         self.placeID = placeID
+        self.staysOnOrigin = staysOnOrigin
     }
 }
 
@@ -126,7 +131,10 @@ public final class RequestRunner: Sendable {
             )
             let auth = RequestBuilder.effectiveAuth(for: item, folders: folders, collection: collection)
             do {
-                let output = try RequestBuilder.build(item: item, auth: auth, context: context, settings: input.settings)
+                var output = try RequestBuilder.build(
+                    item: item, auth: auth, context: context, settings: input.settings, chosenFiles: input.workspace.chosenFiles
+                )
+                output.request.staysOnOrigin = input.staysOnOrigin
                 built = output
                 unresolved = output.unresolvedVariables
                 response = try await transport.send(output.request)
@@ -419,7 +427,8 @@ public extension Workspace {
 
     private static func apply(_ change: VariableChange, to variables: inout [Variable]) {
         guard let value = change.value else {
-            variables.removeAll { $0.name == change.name }
+            // Scripts see the enabled variables only: one kept turned off is not theirs to remove.
+            variables.removeAll { $0.name == change.name && $0.isEnabled }
             return
         }
         if let index = variables.lastIndex(where: { $0.name == change.name && $0.isEnabled }) {

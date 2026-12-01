@@ -247,6 +247,18 @@ import Testing
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
         #expect(UpdateInstaller.blocker(forReplacing: app) == .notWritable(locked.path))
     }
+
+    @Test func anUpdateIsUnpackedBesideTheApplicationInAFolderOnlyThisUserEnters() throws {
+        let directory = try TemporaryDirectory()
+        let app = directory.file("Bee.app")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let leftover = directory.file(UpdateInstaller.workFolderPrefix + "old")
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        let work = try UpdateInstaller.workFolder(for: app)
+        #expect(work.deletingLastPathComponent().standardizedFileURL == directory.url.standardizedFileURL)
+        #expect(try permissions(of: work) == 0o700)
+        #expect(!FileManager.default.fileExists(atPath: leftover.path))
+    }
 }
 
 /// Launches a throwaway background application through LaunchServices, as the restart after an update

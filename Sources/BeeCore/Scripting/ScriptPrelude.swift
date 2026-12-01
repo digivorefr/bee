@@ -82,9 +82,11 @@ enum ScriptPrelude {
     return result;
   }
 
+  // Long enough to hold a whole value: a value cut short here could no longer be recognized and masked.
+  // What shows it cuts it after masking.
   function describe(value) {
     const text = inspectValue(value);
-    return text.length > 200 ? text.slice(0, 200) + '...' : text;
+    return text.length > 10000 ? text.slice(0, 10000) + '...' : text;
   }
 
   function deepEqual(a, b, seen) {

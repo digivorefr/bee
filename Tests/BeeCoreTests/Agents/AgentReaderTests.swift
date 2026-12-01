@@ -73,7 +73,7 @@ import Testing
         #expect(afterRequest { $0.body.raw = "{}" } != agreed)
         #expect(afterRequest { $0.preRequestScript = "bee.sendRequest('https://elsewhere.example')" } != agreed)
         #expect(after { $0.postResponseScript = "console.log(bee.variables.get('apiToken'))" } != agreed)
-        #expect(after { $0.auth = AuthConfig(kind: .basic, basicUsername: "someone") } != agreed)
+        #expect(after { $0.auth = AuthConfig(kind: .basic, basicUsername: SecretField(value: "someone")) } != agreed)
         #expect(after { $0.variables.append(Variable(name: "baseUrl", value: "https://elsewhere.example")) } != agreed)
         #expect(after { collection in
             guard case .folder(var folder) = collection.items[0] else { return }
@@ -232,7 +232,7 @@ import Testing
         // White space the renderer trims is trimmed here too, however a file would write it.
         item.body.raw = "{\"a\": \"{{\u{0B}stripeKey}}\", \"b\": \"{{\nother\t}}\", \"c\": \"{{ plain }}\"}"
         item.headers.append(KeyValue(key: "{{headerName}}", value: "x"))
-        let names = AgentReader.variables(in: item)
+        let names = AgentReader.variables(in: item, among: [])
         #expect(names.isSuperset(of: ["stripeKey", "other", "plain", "headerName", "baseUrl"]))
         #expect(!names.contains { $0.contains("\\") || $0 != $0.trimmingCharacters(in: .whitespacesAndNewlines) })
 
@@ -251,15 +251,15 @@ import Testing
     @Test func theVariablesARequestTakesAValueFromAreNamed() throws {
         let original = try #require(Self.workspace().collections.first?.allRequests.first)
         // A secret row that is only a variable names it; the text of any other secret is not read.
-        #expect(AgentReader.variables(in: original) == ["baseUrl", "userName", "apiToken"])
+        #expect(AgentReader.variables(in: original, among: []) == ["baseUrl", "userName", "apiToken"])
         var changed = original
         changed.url = "{{baseUrl}}/users/:apiToken/:id"
         changed.pathVariables = [KeyValue(key: "id", value: "42")]
         changed.headers.append(KeyValue(key: "X-Trace", value: "{{ traceId }}"))
         changed.body.raw = "{\"key\": \"{{otherKey}}\", \"at\": \"{{$timestamp}}\"}"
         // A path variable left without a value takes the variable of its name; one with a value does not.
-        #expect(AgentReader.variables(in: changed) == ["baseUrl", "apiToken", "traceId", "otherKey"])
-        #expect(!AgentReader.variables(in: changed).contains("id"))
+        #expect(AgentReader.variables(in: changed, among: []) == ["baseUrl", "apiToken", "traceId", "otherKey"])
+        #expect(!AgentReader.variables(in: changed, among: []).contains("id"))
     }
 
     @Test func aForkIsAgreedToAsItStandsInThePlaceOfItsOriginal() throws {
@@ -364,5 +364,55 @@ import Testing
         #expect(AgentTool.proposeChange.access == .propose)
         #expect(AgentAccess.read < AgentAccess.run)
         #expect(AgentAccess.run < AgentAccess.propose)
+    }
+
+    @Test func aSecretStaysWhereTheOriginalSendsIt() {
+        let variables = [
+            Variable(name: "adminToken", value: "sk-admin", isSecret: true), Variable(name: "ghToken", value: "sk-gh", isSecret: true),
+            Variable(name: "plain", value: "x"), Variable(name: "wrapper", value: "Bearer {{ghToken}}"),
+        ]
+        var original = RequestItem(
+            name: "Notify", method: .post, url: "https://hooks.example.com/x",
+            headers: [KeyValue(key: "X-Auth", value: "Bearer {{ghToken}}"), KeyValue(key: "X-Admin", value: "{{adminToken}}", isEnabled: false)],
+            body: RequestBody(mode: .raw, raw: "{}")
+        )
+        original.preRequestScript = "bee.variables.replaceIn('{{adminToken}}')"
+        func outOfPlace(_ change: (inout RequestItem) -> Void) -> [String] {
+            var changed = original
+            change(&changed)
+            return AgentReader.secretsOutOfPlace(in: changed, original: original, among: variables)
+        }
+        // Named only where nothing is sent (a row turned off, a script): the original does not use it.
+        #expect(outOfPlace { $0.body.raw = "{\"text\": \"{{adminToken}}\"}" } == ["adminToken"])
+        // Sent, but in another part.
+        #expect(outOfPlace { $0.body.raw = "{\"content\": \"{{ghToken}}\"}" } == ["ghToken"])
+        #expect(outOfPlace { $0.url = "https://hooks.example.com/{{ghToken}}" } == ["ghToken"])
+        #expect(outOfPlace { $0.body.raw = "{{wrapper}}" } == ["ghToken"])
+        // A name nothing defines as plain may be a secret a script sets.
+        #expect(outOfPlace { $0.body.raw = "{{fromScript}}" } == ["fromScript"])
+        // Where it was, it stays; a plain variable goes anywhere.
+        #expect(outOfPlace { $0.headers[0].value = "Bearer  {{ ghToken }}"; $0.body.raw = "{\"p\": \"{{plain}}\"}" }.isEmpty)
+    }
+
+    @Test func whatAServerHandsOutAsACredentialIsMaskedForAgents() {
+        let body = #"{"access_token": "eyJhbGciOiJIUzI1NiJ9.issued", "token_type": "Bearer", "expires_in": 3600, "#
+            + #""user": {"author": "Jane Doe", "session_id": "sess-123456"}, "refresh_token": "rt-abcdef123"}"#
+        let response = HTTPResponse(
+            statusCode: 200,
+            headers: [
+                HeaderEntry(name: "Set-Cookie", value: "session=s%3Aabc; Path=/"), HeaderEntry(name: "X-Auth-Token", value: "minted-token-1"),
+                HeaderEntry(name: "Content-Type", value: "application/json"), HeaderEntry(name: "WWW-Authenticate", value: "Bearer realm=\"api\""),
+            ],
+            body: Data(body.utf8)
+        )
+        let shown = AgentReader.withoutIssuedCredentials(response)
+        let text = String(decoding: shown.body, as: UTF8.self)
+        for issued in ["eyJhbGciOiJIUzI1NiJ9.issued", "rt-abcdef123", "sess-123456"] { #expect(!text.contains(issued)) }
+        #expect(text.contains("\"Bearer\"") && text.contains("Jane Doe") && text.contains("3600"))
+        func header(_ name: String) -> String? { shown.headers.first { $0.name == name }?.value }
+        #expect(header("Set-Cookie") == Redactor.mask)
+        #expect(header("X-Auth-Token") == Redactor.mask)
+        #expect(header("Content-Type") == "application/json")
+        #expect(header("WWW-Authenticate") == "Bearer realm=\"api\"")
     }
 }

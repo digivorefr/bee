@@ -24,7 +24,7 @@ import Testing
 
     @Test func effectiveAuthInheritsFromTheNearestFolderThenCollection() {
         let bearer = AuthConfig(kind: .bearer, bearerToken: SecretField(value: "item"))
-        let outer = Folder(name: "outer", auth: AuthConfig(kind: .basic, basicUsername: "outer"))
+        let outer = Folder(name: "outer", auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "outer")))
         let inner = Folder(name: "inner", auth: AuthConfig(kind: .inherit))
         let innermost = Folder(name: "innermost", auth: AuthConfig(kind: .apiKey, apiKeyName: "K"))
         let collection = Collection(auth: AuthConfig(kind: .bearer, bearerToken: SecretField(value: "col")))
@@ -33,13 +33,13 @@ import Testing
         #expect(RequestBuilder.effectiveAuth(for: RequestItem(auth: bearer), folders: [outer], collection: collection) == bearer)
         // Folders are listed outermost first: the innermost one that is not `.inherit` wins.
         #expect(RequestBuilder.effectiveAuth(for: inheriting, folders: [outer, inner, innermost], collection: collection).kind == .apiKey)
-        #expect(RequestBuilder.effectiveAuth(for: inheriting, folders: [outer, inner], collection: collection).basicUsername == "outer")
+        #expect(RequestBuilder.effectiveAuth(for: inheriting, folders: [outer, inner], collection: collection).basicUsername.value == "outer")
         #expect(RequestBuilder.effectiveAuth(for: inheriting, folders: [inner], collection: collection).bearerToken.value == "col")
         #expect(RequestBuilder.effectiveAuth(for: inheriting, folders: [], collection: collection).kind == .bearer)
     }
 
     @Test func effectiveAuthNoneStopsInheritance() {
-        let folder = Folder(auth: AuthConfig(kind: .basic, basicUsername: "u"))
+        let folder = Folder(auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "u")))
         let item = RequestItem(auth: AuthConfig(kind: .none))
         #expect(RequestBuilder.effectiveAuth(for: item, folders: [folder], collection: nil).kind == .none)
     }
@@ -164,7 +164,7 @@ import Testing
         var item = RequestItem(url: "{{u}}/{{shared}}", queryParams: [KeyValue(key: "q", value: "{{p}}"), KeyValue(key: "x", value: "{{off}}", isEnabled: false)])
         item.headers = [KeyValue(key: "X-{{hk}}", value: "{{hv}}")]
         item.body = RequestBody(mode: .raw, raw: "{{b}} {{shared}}")
-        let auth = AuthConfig(kind: .bearer, bearerToken: SecretField(value: "{{t}}"), basicUsername: "{{ignored}}")
+        let auth = AuthConfig(kind: .bearer, bearerToken: SecretField(value: "{{t}}"), basicUsername: SecretField(value: "{{ignored}}"))
         let output = try build(item, auth: auth, vars: ["u": "http://h"])
         #expect(output.unresolvedVariables == ["shared", "p", "hk", "hv", "t", "b"])
     }
@@ -223,14 +223,14 @@ import Testing
     }
 
     @Test func basicAuthorization() throws {
-        let auth = AuthConfig(kind: .basic, basicUsername: "{{u}}", basicPassword: SecretField(value: "pässword"))
+        let auth = AuthConfig(kind: .basic, basicUsername: SecretField(value: "{{u}}"), basicPassword: SecretField(value: "pässword"))
         let output = try build(RequestItem(url: "http://h"), auth: auth, vars: ["u": "alice"])
         let expected = Data("alice:pässword".utf8).base64EncodedString()
         #expect(output.request.header("Authorization") == "Basic \(expected)")
     }
 
     @Test func basicWithOnlyAUsernameSendsAnEmptyPassword() throws {
-        let auth = AuthConfig(kind: .basic, basicUsername: "key")
+        let auth = AuthConfig(kind: .basic, basicUsername: SecretField(value: "key"))
         #expect(try build(RequestItem(url: "http://h"), auth: auth).request.header("Authorization") == "Basic " + Data("key:".utf8).base64EncodedString())
     }
 
@@ -238,7 +238,7 @@ import Testing
         for auth in [
             AuthConfig(kind: .bearer), AuthConfig(kind: .bearer, bearerToken: SecretField(value: "  ")),
             AuthConfig(kind: .bearer, bearerToken: SecretField(value: "{{unset}}")), AuthConfig(kind: .basic),
-            AuthConfig(kind: .basic, basicUsername: "{{unset}}", basicPassword: SecretField(value: "{{unset}}")),
+            AuthConfig(kind: .basic, basicUsername: SecretField(value: "{{unset}}"), basicPassword: SecretField(value: "{{unset}}")),
             AuthConfig(kind: .apiKey, apiKeyName: "X-Key"), AuthConfig(kind: .apiKey, apiKeyValue: SecretField(value: "v")),
         ] {
             let output = try build(RequestItem(url: "http://h"), auth: auth, vars: ["unset": ""])
@@ -264,7 +264,7 @@ import Testing
 
     @Test func noneAndInheritAddNothing() throws {
         for kind in [AuthKind.none, .inherit] {
-            let auth = AuthConfig(kind: kind, bearerToken: SecretField(value: "t"), basicUsername: "u", apiKeyName: "k", apiKeyValue: SecretField(value: "v"))
+            let auth = AuthConfig(kind: kind, bearerToken: SecretField(value: "t"), basicUsername: SecretField(value: "u"), apiKeyName: "k", apiKeyValue: SecretField(value: "v"))
             #expect(try build(RequestItem(url: "http://h"), auth: auth).request.header("Authorization") == nil)
         }
     }
@@ -466,6 +466,64 @@ import Testing
         #expect(RequestBuildError.invalidURL("x y").errorDescription?.contains("x y") == true)
         #expect(RequestBuildError.invalidGraphQLVariables("why").errorDescription?.contains("why") == true)
     }
+
+    @Test func aFileIsSentOnlyOnceChosenInBee() throws {
+        let directory = try TemporaryDirectory()
+        let path = directory.file("upload.bin").path
+        try Data("data".utf8).write(to: URL(fileURLWithPath: path))
+        let item = RequestItem(method: .post, url: "https://api.example.com/upload", body: RequestBody(mode: .binary, binaryPath: path))
+        func built(choosing chosen: Set<String>) throws -> BuildOutput {
+            try RequestBuilder.build(item: item, auth: AuthConfig(kind: .none), context: VariableContext(), settings: AppSettings(), chosenFiles: chosen)
+        }
+        #expect(throws: RequestBuildError.fileNotChosen(path)) { try built(choosing: []) }
+        #expect(throws: Never.self) { try built(choosing: [path]) }
+        // A file in a form, too.
+        var form = item
+        form.body = RequestBody(mode: .formData, formData: [FormField(key: "file", kind: .file, value: path)])
+        #expect(throws: RequestBuildError.fileNotChosen(path)) {
+            try RequestBuilder.build(item: form, auth: AuthConfig(kind: .none), context: VariableContext(), settings: AppSettings(), chosenFiles: [])
+        }
+    }
+
+    @Test func theHeadersThatCarryACredentialAreKnown() throws {
+        let item = RequestItem(
+            url: "https://api.example.com",
+            headers: [KeyValue(key: "X-Row", value: "sk-row", isSecret: true), KeyValue(key: "X-Plain", value: "1")]
+        )
+        let auth = AuthConfig(kind: .apiKey, apiKeyName: "X-Key", apiKeyValue: SecretField(value: "sk-key"))
+        let built = try RequestBuilder.build(item: item, auth: auth, context: VariableContext(), settings: AppSettings())
+        #expect(built.request.credentialHeaders == ["x-row", "x-key"])
+        let basic = try RequestBuilder.build(
+            item: RequestItem(url: "https://api.example.com"),
+            auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "sk_live_user")), context: VariableContext(), settings: AppSettings()
+        )
+        #expect(basic.request.credentialHeaders == ["authorization"])
+        #expect(basic.shownHeaders.first { $0.name == "Authorization" }?.value == "Basic \(Redactor.mask)")
+    }
+
+    @Test func aRedirectElsewhereLeavesTheCredentialsBehind() throws {
+        let from = try #require(URL(string: "https://api.example.com/start"))
+        var request = URLRequest(url: try #require(URL(string: "https://elsewhere.example/landing")))
+        for (name, value) in ["Authorization": "Bearer t", "X-Api-Key": "k", "X-Row": "secret-row", "Cookie": "a=b", "Accept": "*/*"] {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        func redirected(_ request: URLRequest, status: Int = 302, hasBody: Bool = false, staysOnOrigin: Bool = false) -> URLRequest? {
+            RedirectPolicy.next(request, from: from, statusCode: status, carrying: ["x-row"], hasBody: hasBody, staysOnOrigin: staysOnOrigin)
+        }
+        #expect(redirected(request)?.allHTTPHeaderFields == ["Accept": "*/*"])
+        // Within the origin everything goes; from https to http is another origin.
+        var same = request
+        same.url = URL(string: "https://API.example.com:443/next")
+        #expect(redirected(same) == same)
+        var downgraded = request
+        downgraded.url = URL(string: "http://api.example.com/next")
+        #expect(redirected(downgraded)?.allHTTPHeaderFields == ["Accept": "*/*"])
+        // A body would go elsewhere: the redirect stops. Any other origin stops one that must stay on its own.
+        #expect(redirected(request, status: 307, hasBody: true) == nil)
+        #expect(redirected(request, status: 303, hasBody: true) != nil)
+        #expect(redirected(request, staysOnOrigin: true) == nil)
+        #expect(redirected(same, staysOnOrigin: true) == same)
+    }
 }
 
 /// Decodes the strings of a GraphQL envelope and ignores everything else.
@@ -480,4 +538,5 @@ private enum GraphQLEnvelopeValue: Decodable, Equatable {
             self = .other
         }
     }
+
 }

@@ -291,7 +291,7 @@ import Testing
         let item = RequestItem(
             url: "example.com/a b/:id", pathVariables: [KeyValue(key: "id", value: "x/y")],
             queryParams: [KeyValue(key: "q", value: "é")],
-            auth: AuthConfig(kind: .basic, basicUsername: "u", basicPassword: SecretField(value: "p"))
+            auth: AuthConfig(kind: .basic, basicUsername: SecretField(value: "u"), basicPassword: SecretField(value: "p"))
         )
         let output = try RequestBuilder.build(item: item, auth: item.auth, context: VariableContext(), settings: AppSettings())
         #expect(output.shownURL == output.request.url.absoluteString)

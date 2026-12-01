@@ -21,6 +21,7 @@ import SwiftUI
 ///     menu:<menu item title>     shot:<window title>|<png path>
 ///     raw:<body text, \n for a line break>      probe:<samples> (logs the geometry of each editor over time)
 ///     updatecheck   updateinstall   updatephase (logs where the update stands)
+///     unlock (asks the Keychain again)   unlocktwice (twice at once, as two quick clicks do)   vault (logs its state)
 ///     fork (forks the selected request)   selectfork:<fork name>   mergesheet   forkmerge   forkdiscard
 ///     sheetshot:<png path> (the sheet attached to the main window)   delete (the selected request)
 ///     keepfork (turns the selected fork into a request)
@@ -461,6 +462,15 @@ enum DebugHarness {
             log("first responder: \(String(describing: window?.firstResponder)) key: \(window?.isKeyWindow ?? false) active: \(NSApp.isActive)")
         case "sidebarshot":
             await sidebarSnapshot(to: argument, model: model)
+        case "unlock":
+            await model.retryVaultUnlock()
+        case "unlocktwice":
+            async let first: Void = model.retryVaultUnlock()
+            async let second: Void = model.retryVaultUnlock()
+            _ = await (first, second)
+        case "vault":
+            let counts = "\(model.workspace.collections.count) collections, \(model.workspace.environments.count) environments"
+            log("vault: \(model.isVaultLocked ? "locked" : "unlocked"), \(counts)")
         case "quit":
             AppDelegate.quit()
         default:

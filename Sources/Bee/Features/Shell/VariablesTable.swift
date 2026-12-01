@@ -100,7 +100,9 @@ struct VariablesTable: View {
             model.reportProblem("Secrets are locked, so this value cannot be made plain. Unlock them, then try again.")
             return
         }
-        guard !variables[index].value.isEmpty else {
+        // Empty, or only `{{placeholders}}`: nothing secret is drawn, so nothing is asked.
+        let value = variables[index].value
+        guard !value.isEmpty, !TemplateEngine.isPlaceholderOnly(value) else {
             variables[index].isSecret = false
             return
         }
