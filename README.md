@@ -26,7 +26,7 @@ The app is written to `dist/Bee.app` (ad-hoc signed). Tests: `swift test`.
 
 | Path | Content |
 |---|---|
-| `Sources/BeeCore` | UI-free core: models, variables, HTTP, scripts (JavaScriptCore), vault, storage, runner |
+| `Sources/BeeCore` | UI-free core: models, variables, HTTP, scripts (JavaScriptCore), vault, storage, runner, agents (what they may read and change), updates |
 | `Sources/Bee` | The application: model, design system, features |
 | `Sources/BeeMCP` | `bee-mcp`, the relay AI agents start (MCP on stdio) |
 | `Tests/BeeCoreTests` | Swift Testing suites for the core |
@@ -47,6 +47,7 @@ Without the key nothing opens and nothing is written: the window says the data i
 ## Variables
 
 - `{{name}}` anywhere in a request is replaced by the variable of that name: the active environment first, then the collection, then the globals.
+- Built-in values, new at each send: `{{$uuid}}` (also `{{$guid}}` and `{{$randomUUID}}`), `{{$timestamp}}` (seconds since 1970), `{{$isoTimestamp}}` and `{{$randomInt}}` (0 to 1000).
 - A path segment written `:name` (`/tickets/:ticketId`) is a path variable. Its value is set under **Path variables** and may use `{{variables}}`; left empty, it takes the variable of the same name. The value is percent-encoded as one segment (`a/b` is sent as `a%2Fb`), where a `{{placeholder}}` typed in the URL is pasted as it is.
 - A parameter is sent as it is written, as in Postman, curl and a browser: what is already percent-encoded stays as it is, and a `+` is a space (write `%2B` for a plus). A `+` that a variable or a secret brings is a plus.
 
@@ -144,7 +145,7 @@ It stores the private key in the login Keychain (`Bee Update Signing Key`, read 
 
 Then, for each version:
 
-1. Add a section at the top of `CHANGELOG.md`: `## 1.1.0 — 2027-01-31`, then `### Added`, `### Changed` or `### Fixed` with one `- ` line per change, written for the people who use Bee. That heading is the version of the build.
+1. Add a section at the top of `CHANGELOG.md`: `## 1.1.0 — 2027-01-31`, then groups such as `### Added`, `### Changed` and `### Fixed` (the first release grouped by subject), with one `- ` line per change, written for the people who use Bee. That heading is the version of the build.
 2. Commit and push.
 3. Package and check the result (`dist/Bee-<version>.zip` holds the application and the license, `dist/Bee-<version>.zip.sig` its signature, for which the Keychain asks; the notes are that section of the changelog followed by how to install):
 

@@ -20,7 +20,12 @@ private final class ReadOnlyVault: SecretVault {
     ]
 
     /// A workspace with a secret in every kind of slot.
-    private static func makeWorkspace() -> Workspace {
+    private     /// The files a saved workspace is written as: its manifest, and one per collection and environment.
+    static func documentNames(of workspace: Workspace) -> Set<String> {
+        Set(["workspace.json"] + (workspace.collections.map(\.id) + workspace.environments.map(\.id)).map { "\($0.uuidString).json" })
+    }
+
+static func makeWorkspace() -> Workspace {
         var login = RequestItem(name: "Login", method: .post, url: "{{baseUrl}}/login")
         login.headers = [KeyValue(key: "X-Api-Key", value: "sk-header-row", isSecret: true), KeyValue(key: "Accept", value: "*/*")]
         login.queryParams = [KeyValue(key: "token", value: "sk-query-row", isSecret: true)]
@@ -96,8 +101,7 @@ private final class ReadOnlyVault: SecretVault {
         try await store.saveSettings(AppSettings())
 
         let files = directory.allFiles()
-        #expect(files.map(\.lastPathComponent).contains("secrets.vault"))
-        #expect(files.count == 8)
+        #expect(Set(files.map(\.lastPathComponent)) == Self.documentNames(of: workspace).union(["secrets.vault", "history.json", "settings.json"]))
         for file in files {
             let data = try Data(contentsOf: file)
             for secret in Self.secrets {
@@ -270,8 +274,7 @@ private final class ReadOnlyVault: SecretVault {
         let store = WorkspaceStore(directory: directory.url, vault: ReadOnlyVault())
         let workspace = Self.makeWorkspace()
         await #expect(throws: VaultError.io("read-only")) { try await store.save(workspace) }
-        #expect(FileManager.default.fileExists(atPath: directory.file("workspace.json").path))
-        #expect(directory.allFiles().count == 5)
+        #expect(Set(directory.allFiles().map(\.lastPathComponent)) == Self.documentNames(of: workspace))
     }
 
     @Test func deletedCollectionRemovesItsFileAndSecrets() async throws {
@@ -286,7 +289,8 @@ private final class ReadOnlyVault: SecretVault {
 
         let names = directory.allFiles().map(\.lastPathComponent)
         #expect(!names.contains("\(removed.id.uuidString).json"))
-        #expect(names.count == 3)
+        // The vault keeps its values in memory: no file of its own.
+        #expect(Set(names) == Self.documentNames(of: workspace))
         #expect(Set(try vault.allSecrets().keys).isDisjoint(with: Set(removed.secretSlots().keys)))
         #expect(await store.load().workspace == workspace)
     }
