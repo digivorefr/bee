@@ -135,6 +135,7 @@ public struct Redactor: Sendable {
             }
         }
         tryNeedles(startingWith: byte)
+        guard Self.startsEscape(byte) else { return furthest }
         for escape in Self.escapes(in: text, at: index) where escape.byte != byte {
             tryNeedles(startingWith: escape.byte)
         }
@@ -151,6 +152,13 @@ public struct Redactor: Sendable {
         while needleIndex < needle.count {
             guard textIndex < text.count else { return nil }
             let expected = needle[needleIndex]
+            // Most bytes start no escape: they match themselves or nothing.
+            guard startsEscape(text[textIndex]) else {
+                guard text[textIndex] == expected else { return nil }
+                needleIndex += 1
+                textIndex += 1
+                continue
+            }
             let escaped = escapes(in: text, at: textIndex).filter { $0.byte == expected }
             if text[textIndex] == expected {
                 // The byte itself, or an escape that starts with it and spells it ("%25", "&amp;", "\\"):
@@ -170,6 +178,11 @@ public struct Redactor: Sendable {
             textIndex += first.length
         }
         return textIndex
+    }
+
+    /// True for the bytes an escape starts with: `%`, `+`, `\` and `&`.
+    private static func startsEscape(_ byte: UInt8) -> Bool {
+        byte == percent || byte == plus || byte == backslash || byte == ampersand
     }
 
     /// What the text may stand for at `index` through an escape: each byte it spells, with how many text bytes
