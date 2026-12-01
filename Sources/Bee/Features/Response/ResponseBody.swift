@@ -87,7 +87,7 @@ struct ResponseBodySection: View {
 
     var body: some View {
         let content = cache.content(for: response)
-        DocumentSection("Body", isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.body.title, isExpanded: $isExpanded) {
             Text("\(content.kind), \(ResponseFormat.size(response.size))")
                 .font(Theme.text())
                 .foregroundStyle(Theme.inkSecondary)

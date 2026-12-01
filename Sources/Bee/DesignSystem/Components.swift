@@ -302,11 +302,10 @@ struct QuietMenu<Label: View, Items: View>: View {
 /// The HTTP method as quiet monochrome capitals.
 struct MethodLabel: View {
     let method: HTTPMethod
-    var size: CGFloat = Theme.Size.caption
 
     var body: some View {
         Text(method.rawValue)
-            .font(Theme.mono(size, weight: .medium))
+            .font(Theme.mono(Theme.Size.caption, weight: .medium))
             .kerning(0.4)
             .foregroundStyle(Theme.inkSecondary)
             .lineLimit(1)

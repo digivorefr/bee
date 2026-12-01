@@ -857,11 +857,6 @@ private struct SidebarRow: View {
             .accessibilityLabel("Name")
     }
 
-    private func beginRename() {
-        guard rename != nil, shell.renaming != selection else { return }
-        shell.beginRename(selection, name: name)
-    }
-
     private func commit() {
         guard shell.renaming == selection else { return }
         let text = shell.renameText.trimmingCharacters(in: .whitespacesAndNewlines)

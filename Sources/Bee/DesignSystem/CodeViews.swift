@@ -7,34 +7,29 @@ import SwiftUI
 /// A multi-line editor in the wire voice with syntax colors and hanging line numbers.
 /// Grows with its content between `minHeight` and `maxHeight`, then scrolls.
 struct CodeEditor: View {
+    private static let maxHeight: CGFloat = 420
+
     @Binding private var text: String
     private let language: CodeLanguage
     private let context: VariableContext?
     private let minHeight: CGFloat
-    private let maxHeight: CGFloat
-    private let showsLineNumbers: Bool
     @ViewState private var contentHeight: CGFloat?
     @ViewState private var isFocused = false
 
-    init(
-        text: Binding<String>, language: CodeLanguage, context: VariableContext? = nil,
-        minHeight: CGFloat = 96, maxHeight: CGFloat = 420, showsLineNumbers: Bool = true
-    ) {
+    init(text: Binding<String>, language: CodeLanguage, context: VariableContext? = nil, minHeight: CGFloat = 96) {
         _text = text
         self.language = language
         self.context = context
         self.minHeight = minHeight
-        self.maxHeight = maxHeight
-        self.showsLineNumbers = showsLineNumbers
     }
 
     var body: some View {
         CodeTextArea(
             text: $text, language: language, variables: context, isEditable: true, wraps: true,
-            showsLineNumbers: showsLineNumbers, growsUpTo: maxHeight, onFocusChange: { isFocused = $0 },
+            growsUpTo: Self.maxHeight, onFocusChange: { isFocused = $0 },
             onContentHeight: { if contentHeight != $0 { contentHeight = $0 } }
         )
-        .frame(height: min(max(contentHeight ?? estimatedHeight, minHeight), maxHeight))
+        .frame(height: min(max(contentHeight ?? estimatedHeight, minHeight), Self.maxHeight))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.field, style: .continuous))
         .outlined(isFocused: isFocused)
     }
@@ -54,20 +49,15 @@ struct CodeViewer: View {
     private let text: String
     private let language: CodeLanguage
     private let wraps: Bool
-    private let showsLineNumbers: Bool
 
-    init(text: String, language: CodeLanguage, wraps: Bool = true, showsLineNumbers: Bool = true) {
+    init(text: String, language: CodeLanguage, wraps: Bool = true) {
         self.text = text
         self.language = language
         self.wraps = wraps
-        self.showsLineNumbers = showsLineNumbers
     }
 
     var body: some View {
-        CodeTextArea(
-            text: .constant(text), language: language, variables: nil, isEditable: false, wraps: wraps,
-            showsLineNumbers: showsLineNumbers
-        )
+        CodeTextArea(text: .constant(text), language: language, variables: nil, isEditable: false, wraps: wraps)
     }
 }
 
@@ -80,7 +70,6 @@ struct CodeTextArea: NSViewRepresentable {
     let variables: VariableContext?
     let isEditable: Bool
     let wraps: Bool
-    let showsLineNumbers: Bool
     /// Set for an area that takes the height of its text: the height above which it scrolls instead.
     /// `nil` for an area that fills the space it is given.
     var growsUpTo: CGFloat?
@@ -92,7 +81,7 @@ struct CodeTextArea: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> CodeContainerView {
-        let container = CodeContainerView(isEditable: isEditable, showsLineNumbers: showsLineNumbers)
+        let container = CodeContainerView(isEditable: isEditable)
         let coordinator = context.coordinator
         coordinator.container = container
         container.textView.delegate = coordinator
@@ -158,7 +147,6 @@ struct CodeTextArea: NSViewRepresentable {
                     if !parent.isEditable { textView.scroll(.zero) }
                 }
             }
-            container.showsLineNumbers = parent.showsLineNumbers
             container.setWraps(parent.wraps)
             var hasher = Hasher()
             hasher.combine(parent.language)
@@ -358,15 +346,11 @@ final class CodeContainerView: NSView {
     let scrollView = CodeScrollView()
     let gutter: LineNumberGutter
     var onGeometryChange: (() -> Void)?
-    var showsLineNumbers: Bool {
-        didSet { if showsLineNumbers != oldValue { gutter.isHidden = !showsLineNumbers; needsLayout = true } }
-    }
     private var wraps: Bool?
 
-    init(isEditable: Bool, showsLineNumbers: Bool) {
+    init(isEditable: Bool) {
         textView = WireTextView.make(size: Theme.Size.body)
         gutter = LineNumberGutter(textView: textView, leadingInset: isEditable ? Theme.Space.s : 0)
-        self.showsLineNumbers = showsLineNumbers
         super.init(frame: .zero)
 
         textView.isEditable = isEditable
@@ -388,7 +372,6 @@ final class CodeContainerView: NSView {
         scrollView.autohidesScrollers = true
         scrollView.documentView = textView
         scrollView.contentView.postsBoundsChangedNotifications = true
-        gutter.isHidden = !showsLineNumbers
         addSubview(gutter)
         addSubview(scrollView)
 
@@ -406,7 +389,7 @@ final class CodeContainerView: NSView {
 
     override func layout() {
         super.layout()
-        let gutterWidth = showsLineNumbers ? gutter.requiredWidth : 0
+        let gutterWidth = gutter.requiredWidth
         gutter.frame = NSRect(x: 0, y: 0, width: gutterWidth, height: bounds.height)
         scrollView.frame = NSRect(x: gutterWidth, y: 0, width: max(0, bounds.width - gutterWidth), height: bounds.height)
         textView.minSize = NSSize(width: 0, height: scrollView.contentSize.height)

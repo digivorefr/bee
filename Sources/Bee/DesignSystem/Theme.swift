@@ -101,8 +101,6 @@ enum Theme {
     static let positive = Color(nsColor: Palette.positive)
     static let warning = Color(nsColor: Palette.warning)
     static let negative = Color(nsColor: Palette.negative)
-    static let syntaxString = Color(nsColor: Palette.syntaxString)
-    static let syntaxNumber = Color(nsColor: Palette.syntaxNumber)
 
     /// The same roles as `NSColor`, for AppKit text views.
     enum Palette {

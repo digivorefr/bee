@@ -30,7 +30,7 @@ struct HeadersSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        DocumentSection("Headers", count: headers.count, isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.headers.title, count: headers.count, isExpanded: $isExpanded) {
             // Two pairs when the line has room, else one.
             ViewThatFits(in: .horizontal) {
                 summary(pairs: 2)
@@ -76,7 +76,7 @@ struct TestsSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        DocumentSection("Tests", isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.tests.title, isExpanded: $isExpanded) {
             HStack(spacing: Theme.Space.xs) {
                 TestMark(passed: failedCount == 0)
                 Text(summary).foregroundStyle(Theme.inkSecondary)
@@ -126,7 +126,7 @@ struct VariablesSetSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        DocumentSection("Variables set", count: changes.count, isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.variablesSet.title, count: changes.count, isExpanded: $isExpanded) {
             Text(changes.map(\.name).joined(separator: ", "))
                 .font(Theme.mono())
                 .foregroundStyle(Theme.inkSecondary)
@@ -268,7 +268,7 @@ struct ConsoleSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        DocumentSection("Console", count: entries.count, isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.console.title, count: entries.count, isExpanded: $isExpanded) {
             if let last = entries.last {
                 Text(last.message)
                     .font(Theme.mono())
@@ -334,7 +334,7 @@ struct RequestSentSection: View {
     @Binding var isExpanded: Bool
 
     var body: some View {
-        DocumentSection("Request sent", isExpanded: $isExpanded) {
+        DocumentSection(ResponseSection.requestSent.title, isExpanded: $isExpanded) {
             Text("\(sent.method) \(sent.url)")
                 .font(Theme.mono())
                 .foregroundStyle(Theme.inkSecondary)
