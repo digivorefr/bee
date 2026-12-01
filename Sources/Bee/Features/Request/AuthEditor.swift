@@ -80,7 +80,7 @@ struct AuthEditor: View {
 
     /// One caption: words in what Bee says, the header or parameter in the wire voice, credentials sealed.
     private var explanation: some View {
-        let sent = Self.sent(auth)
+        let sent = Self.sent(auth, hasParent: allowsInherit)
         return HStack(spacing: Theme.Space.xs) {
             Text(sent.words).captionStyle()
             if let wire = sent.wire {
@@ -102,12 +102,13 @@ struct AuthEditor: View {
     }
 
     /// What the authorization adds to the request. A credential is never part of the text.
-    static func sent(_ auth: AuthConfig) -> (words: String, wire: String?) {
+    /// - Parameter hasParent: false for a collection, which inherits from nothing.
+    static func sent(_ auth: AuthConfig, hasParent: Bool) -> (words: String, wire: String?) {
         switch auth.kind {
         case .inherit:
             return ("Uses the authorization of the parent folder or collection.", nil)
         case .none:
-            return ("Sends no authorization, even when a parent has one.", nil)
+            return (hasParent ? "Sends no authorization, even when a parent has one." : "Sends no authorization.", nil)
         case .bearer:
             guard !auth.bearerToken.value.isEmpty else {
                 return ("Enter a token to add the Authorization header.", nil)

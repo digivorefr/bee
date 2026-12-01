@@ -16,6 +16,11 @@ What changed in each version of Bee, newest first. The first version listed is t
 - A `+` written in a parameter is sent as a space, as Postman, curl and browsers do: a pasted address such as `?q=hello+world` reaches the server as it would from them. Write `%2B` for a plus; one that a variable or a secret brings stays a plus.
 - Notices wait their turn: an error stays until you dismiss it and is no longer replaced by a line that passes, every file that could not be read is named, and importing several files says what each one did.
 - While Bee opens your data (the Keychain may be asking), the window says so instead of offering what it would refuse. Agents get no answer meanwhile, nor while the data is locked.
+- Labels, menus and buttons are written in sentence case (Check for updates…, What’s new in Bee, Merge into original…), and say one thing one way. Copying something says what was copied.
+- Variable tables look and behave like the tables of a request: the same row, and the lock shows on a secret row or under the pointer.
+- A name only looks like a credential when it is one: `monkey`, `hockey` or `author` no longer make a value secret, `apiKey`, `X-Auth` and `accesskey` still do.
+- A request says which version of Bee sends it (`User-Agent: Bee/1.4.1`), and a status without its phrase gets the current one (`413 Content Too Large`).
+- Masking secrets in a long response is about four times faster.
 
 ### Fixed
 
@@ -38,6 +43,7 @@ What changed in each version of Bee, newest first. The first version listed is t
 - A request deleted on one side and moved on the other (a collection file and Bee) stays deleted.
 - cURL: an Authorization header wins over `-u`, as in curl; `--json` asks for JSON back; `$'…'` reads as bash reads it. A query API key is written once in a copied command.
 - An import says “1 request”, not “1 requests”.
+- A collection set to send no authorization no longer says it overrides a parent it does not have.
 - Agents: a change proposed on a fork could set the header or the parameter of an API key that a folder of its original sends.
 
 ## 1.4.0 — 2026-11-30

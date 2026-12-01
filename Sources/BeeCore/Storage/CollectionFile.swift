@@ -557,7 +557,6 @@ public enum CollectionFile {
             var kept = merged.allIDs
             var rescued: [CollectionNode] = []
             for id in order where !kept.contains(id) {
-                let wasThere = base[id] != nil
                 guard !wasDeleted(id), let node = node(id) else { continue }
                 rescued.append(node)
                 kept.formUnion([node].allIDs)
