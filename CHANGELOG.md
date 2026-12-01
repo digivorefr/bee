@@ -13,6 +13,9 @@ What changed in each version of Bee, newest first. The first version listed is t
 - A redirect to another host, port or scheme no longer takes the authorization, cookies and secret headers along, and one that would send the body there again is not followed.
 - Agents: a secret variable stays in the part of the request that sends it, a row turned off or a script naming it no longer counts, and a send no longer follows a redirect elsewhere. What a server hands out as a credential (a cookie, a token) is masked in what they read, and so is a secret written with escapes of any kind (JSON, HTML, percent-encoding twice). The question names the files a request uploads, and takes no answer for a moment once it shows, even after waiting behind another window. Turning a program away stands even if a question it raised at the same time was allowed, and a fork whose merge you are reading is not revised meanwhile.
 - An update is unpacked and checked in a folder beside Bee that only you can enter, no longer in a temporary folder.
+- A `+` written in a parameter is sent as a space, as Postman, curl and browsers do: a pasted address such as `?q=hello+world` reaches the server as it would from them. Write `%2B` for a plus; one that a variable or a secret brings stays a plus.
+- Notices wait their turn: an error stays until you dismiss it and is no longer replaced by a line that passes, every file that could not be read is named, and importing several files says what each one did.
+- While Bee opens your data (the Keychain may be asking), the window says so instead of offering what it would refuse. Agents get no answer meanwhile, nor while the data is locked.
 
 ### Fixed
 
@@ -26,6 +29,15 @@ What changed in each version of Bee, newest first. The first version listed is t
 - A request moved from one collection file to another keeps its forks and its history.
 - The fields of a form keep their description and their other files in the collection file.
 - Request › Delete chosen in the menu deletes the request, not the text before the cursor.
+- A pre-request script that changes the address keeps the parameters as they were: a `#` or a `&` in a value no longer splits it, and a secret row stays secret.
+- Cancelling a request stops what its scripts were still sending at once, not when their time runs out.
+- A script can no longer make Bee quit by handing a timer a delay that is not a number.
+- Reveal shows the response it was asked for, not one that came in while Touch ID was asked.
+- A fork's merge can no longer be reviewed while the data is locked, and a refused merge leaves the review open. A question from an agent comes before it, and the review comes back after.
+- Bee restarts after installing an update even when a sheet is open.
+- A request deleted on one side and moved on the other (a collection file and Bee) stays deleted.
+- cURL: an Authorization header wins over `-u`, as in curl; `--json` asks for JSON back; `$'…'` reads as bash reads it. A query API key is written once in a copied command.
+- An import says “1 request”, not “1 requests”.
 
 ## 1.4.0 — 2026-11-30
 

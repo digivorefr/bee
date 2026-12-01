@@ -213,6 +213,7 @@ private func jsonResponse(_ body: String, status: Int = 200) -> HTTPResponse {
         #expect(transport.requests.isEmpty)
         #expect(outcome.response == nil)
         #expect(outcome.errorMessage?.contains("nope") == true)
+        #expect(outcome.failure == .preRequestScript)
     }
 
     @Test func transportErrorIsReportedAndRecorded() async {
@@ -223,6 +224,8 @@ private func jsonResponse(_ body: String, status: Int = 200) -> HTTPResponse {
 
         #expect(outcome.response == nil)
         #expect(outcome.errorMessage != nil)
+        #expect(outcome.failure == .network)
+        #expect(outcome.historyEntry.failure == .network)
         #expect(outcome.historyEntry.statusCode == nil)
         #expect(outcome.historyEntry.errorMessage != nil)
     }
@@ -234,6 +237,51 @@ private func jsonResponse(_ body: String, status: Int = 200) -> HTTPResponse {
         let (outcome, _, _) = await run(request, transport: transport)
 
         #expect(outcome.unresolvedVariables == ["missing"])
+    }
+
+    @Test func eachFailureSaysWhatKindItIs() async {
+        let refused = RecordingTransport { _ in jsonResponse("{}") }
+        #expect(await run(RequestItem(name: "Empty", url: "  "), transport: refused).0.failure == .noURL)
+        #expect(await run(RequestItem(name: "Bad", url: "ftp://x.test"), transport: refused).0.failure == .invalidURL)
+        let slow = RecordingTransport { _ in throw TransportError.timedOut }
+        #expect(await run(RequestItem(name: "Slow", url: "https://x.test"), transport: slow).0.failure == .timedOut)
+        let stopped = RecordingTransport { _ in throw TransportError.cancelled }
+        let (outcome, _, _) = await run(RequestItem(name: "Stopped", url: "https://x.test"), transport: stopped)
+        #expect(outcome.wasCancelled)
+        #expect(outcome.historyEntry.wasCancelled)
+    }
+
+    @Test func aCancelledEntryKeptBeforeFailuresWereTypedIsStillCancelled() {
+        let entry = HistoryEntry(request: RequestItem(), errorMessage: TransportError.cancelled.errorDescription)
+        #expect(entry.wasCancelled)
+        #expect(!HistoryEntry(request: RequestItem(), errorMessage: "The request timed out.").wasCancelled)
+    }
+
+    @Test func aScriptThatChangesTheAddressKeepsTheQueryRows() async throws {
+        var request = RequestItem(name: "Query", url: "https://x.test/p", queryParams: [
+            KeyValue(key: "color", value: "#fff"), KeyValue(key: "filter", value: "a&b"),
+            KeyValue(key: "off", value: "1", isEnabled: false), KeyValue(key: "key", value: "{{apiToken}}", isSecret: true),
+        ])
+        request.preRequestScript = "bee.request.url = bee.request.url + '&debug=1';"
+        let transport = RecordingTransport { _ in jsonResponse("{}") }
+
+        let (outcome, _, _) = await run(request, transport: transport)
+
+        #expect(outcome.errorMessage == nil)
+        let sent = try #require(transport.requests.first)
+        #expect(sent.url.absoluteString == "https://x.test/p?color=%23fff&filter=a%26b&key=\(secret)&debug=1")
+        #expect(outcome.sentRequest?.url.contains(secret) == false)
+    }
+
+    @Test func aScriptReadsTheQueryBeforeTheFragment() async throws {
+        var request = RequestItem(name: "Read", url: "https://x.test/p#top", queryParams: [KeyValue(key: "a", value: "1")])
+        request.preRequestScript = "bee.request.headers.upsert({ key: 'X-Url', value: bee.request.url });"
+        let transport = RecordingTransport { _ in jsonResponse("{}") }
+
+        _ = await run(request, transport: transport)
+
+        let sent = try #require(transport.requests.first)
+        #expect(sent.headers.contains(HeaderEntry(name: "X-Url", value: "https://x.test/p?a=1#top")))
     }
 
     @Test func aScriptRemovesOnlyTheVariablesItCouldSee() {

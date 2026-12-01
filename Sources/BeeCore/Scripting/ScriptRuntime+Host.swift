@@ -110,8 +110,10 @@ extension ScriptRuntime {
 
         // MARK: Event loop
 
+        // The prelude clamps the delay with functions a script can replace: what arrives here is not trusted.
         let timerSet: @convention(block) (Int, Double) -> Void = { [unowned self] id, delay in
-            timers[id] = Self.now() &+ UInt64(max(delay, 0) * 1_000_000)
+            let milliseconds = delay.isFinite ? min(max(delay, 0), Self.longestTimerDelay) : 0
+            timers[id] = Self.now() &+ UInt64(milliseconds * 1_000_000)
         }
         define("timerSet", timerSet)
 

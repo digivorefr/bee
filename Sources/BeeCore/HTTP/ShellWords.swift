@@ -81,8 +81,17 @@ enum ShellWords {
     }
 
     /// Reads `$'…'` content starting after the opening quote; returns the index after the closing quote.
+    /// As in bash, a zero byte ends what the quote gives (a program's arguments cannot hold one), and an
+    /// escape without its digits is kept as written.
     private static func readANSIQuoted(_ characters: [Character], from start: Int, into output: inout String) throws(CurlParseError) -> Int {
         var index = start
+        var read = ""
+        var ended = false
+        defer { output += read }
+        func append(_ value: UInt32) {
+            guard value != 0 else { ended = true; return }
+            if let scalar = Unicode.Scalar(value), !ended { read.unicodeScalars.append(scalar) }
+        }
         func hexRun(_ maxLength: Int) -> UInt32? {
             var digits = ""
             while digits.count < maxLength, index < characters.count, characters[index].isHexDigit {
@@ -95,35 +104,38 @@ enum ShellWords {
             let character = characters[index]
             if character == "'" { return index + 1 }
             guard character == "\\", index + 1 < characters.count else {
-                output.append(character)
+                if !ended { read.append(character) }
                 index += 1
                 continue
             }
             let escape = characters[index + 1]
             index += 2
             switch escape {
-            case "n": output.append("\n")
-            case "t": output.append("\t")
-            case "r": output.append("\r")
-            case "a": output.append("\u{07}")
-            case "b": output.append("\u{08}")
-            case "e", "E": output.append("\u{1B}")
-            case "f": output.append("\u{0C}")
-            case "v": output.append("\u{0B}")
-            case "\\", "'", "\"", "?": output.append(escape)
+            case "n": append(0x0A)
+            case "t": append(0x09)
+            case "r": append(0x0D)
+            case "a": append(0x07)
+            case "b": append(0x08)
+            case "e", "E": append(0x1B)
+            case "f": append(0x0C)
+            case "v": append(0x0B)
+            case "\\", "'", "\"", "?": if !ended { read.append(escape) }
             case "x", "u", "U":
                 let maxLength = escape == "x" ? 2 : (escape == "u" ? 4 : 8)
-                if let value = hexRun(maxLength), let scalar = Unicode.Scalar(value) { output.unicodeScalars.append(scalar) }
+                if let value = hexRun(maxLength) {
+                    append(value)
+                } else if !ended {
+                    read += "\\\(escape)"
+                }
             case "0"..."7":
                 var digits = String(escape)
                 while digits.count < 3, index < characters.count, ("0"..."7").contains(characters[index]) {
                     digits.append(characters[index])
                     index += 1
                 }
-                if let value = UInt32(digits, radix: 8), let scalar = Unicode.Scalar(value) { output.unicodeScalars.append(scalar) }
+                if let value = UInt32(digits, radix: 8) { append(value) }
             default:
-                output.append("\\")
-                output.append(escape)
+                if !ended { read += "\\\(escape)" }
             }
         }
         throw .malformed("Unterminated $'…' quote")

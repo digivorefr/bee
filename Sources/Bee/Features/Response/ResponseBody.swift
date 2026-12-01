@@ -223,10 +223,7 @@ struct ResponseBodySection: View {
         do {
             try response.body.write(to: url, options: .atomic)
         } catch {
-            model.notice = Notice(
-                kind: .error,
-                message: "Bee could not save the body: \(error.localizedDescription) Choose another location and try again."
-            )
+            model.fail("Bee could not save the body: \(error.localizedDescription) Choose another location, then try again.")
         }
     }
 

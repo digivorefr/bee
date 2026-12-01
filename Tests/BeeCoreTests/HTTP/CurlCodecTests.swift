@@ -28,13 +28,11 @@ import Testing
         #expect(try ShellWords.split("ab\\") == ["ab"])
     }
 
-    @Test(.disabled("BUG: $'\\xZZ' drops the \\x instead of keeping \\xZZ as bash does"))
-    func anANSIHexEscapeWithoutDigitsIsKeptAsWritten() throws {
+    @Test func anANSIHexEscapeWithoutDigitsIsKeptAsWritten() throws {
         #expect(try ShellWords.split("$'\\xZZ'") == ["\\xZZ"])
     }
 
-    @Test(.disabled("BUG: $'\\0' puts a NUL in the word instead of ending it there, as the shell and curl's argv do"))
-    func anANSIZeroEscapeEndsTheWord() throws {
+    @Test func anANSIZeroEscapeEndsTheWord() throws {
         #expect(try ShellWords.split("$'\\0'") == [""])
         #expect(try ShellWords.split("$'a\\0b' c") == ["a", "c"])
     }
@@ -192,8 +190,7 @@ import Testing
         #expect(formLike.body == RequestBody(mode: .raw, raw: "a=1", rawLanguage: .json))
     }
 
-    @Test(.disabled("BUG: --json does not add Accept: application/json, which curl sends with it"))
-    func jsonOptionAcceptsJSON() throws {
+    @Test func jsonOptionAcceptsJSON() throws {
         let item = try parse("curl --json '{\"a\": 1}' https://h.test")
         #expect(item.headers.map { "\($0.key): \($0.value)" } == ["Accept: application/json"])
         #expect(try build(item, auth: item.auth).request.header("Accept") == "application/json")

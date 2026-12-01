@@ -57,17 +57,20 @@ enum ResponseSection: String, CaseIterable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// A short message shown at the bottom of the window, then dismissed.
+/// A short message shown at the bottom of the window. Information passes after a few seconds; an error, or a
+/// notice that offers something to do, stays until it is dismissed.
 struct Notice: Identifiable, Equatable {
     enum Kind { case info, error }
 
-    /// What the notice offers to do. A notice with an action stays until it is dismissed.
     enum Action { case showUpdate }
 
     let id = UUID()
     var kind: Kind
     var message: String
     var action: Action?
+
+    /// Information that goes away by itself.
+    var isPassing: Bool { kind == .info && action == nil }
 }
 
 // MARK: - Request session
@@ -246,7 +249,9 @@ final class AppModel {
     /// True while the Keychain is asked for the key again.
     private(set) var isUnlocking = false
     var selection: SidebarSelection?
-    var notice: Notice?
+    /// Notices waiting to be read, oldest first: the window shows the first, so none hides another.
+    private(set) var notices: [Notice] = []
+    var notice: Notice? { notices.first }
 
     /// Whether a newer version exists, and its installation.
     let updates: UpdateModel
@@ -322,19 +327,17 @@ final class AppModel {
         guard !isVaultLocked else { return }
         // Every collection gets its file, and what the folder brought in is kept here.
         if loaded.isFirstLaunch || reading?.changed == true { scheduleSave() } else { await writeCollectionFiles() }
-        if let warning = reading?.warnings.first { notice = Notice(kind: .error, message: warning) }
+        for warning in reading?.warnings ?? [] { fail(warning) }
         // After an update, one line says so and where the changes are listed.
         if let version = WhatsNew.installedVersion, settings.lastRunVersion != version {
             if settings.lastRunVersion != nil {
-                notice = Notice(kind: .info, message: "Bee was updated to \(version). Help › What’s New in Bee lists what changed.")
+                inform("Bee was updated to \(version). Help › What’s New in Bee lists what changed.")
             }
             settings.lastRunVersion = version
         }
-        // After the line that says Bee was updated: which variables became secret matters more.
+        // After the line that says Bee was updated, which it replaces: which variables became secret matters more.
         secureCredentialVariables()
-        if let warning = loaded.warnings.first {
-            notice = Notice(kind: .error, message: warning)
-        }
+        for warning in loaded.warnings { fail(warning) }
         repairSelection()
         if selection == nil, let first = workspace.collections.first?.allRequests.first {
             selection = .request(first.id)
@@ -361,7 +364,7 @@ final class AppModel {
         }
         settings.lastUpdateCheck = asked
         if case .available(let release) = updates.phase {
-            notice = Notice(kind: .info, message: "Bee \(release.version) is available.", action: .showUpdate)
+            post(Notice(kind: .info, message: "Bee \(release.version) is available.", action: .showUpdate))
         }
     }
 
@@ -383,7 +386,7 @@ final class AppModel {
             // reach the vault, even if it is unlocked before this save runs.
             try await store.save(workspace, secretsHydrated: !isVaultLocked)
         } catch {
-            notice = Notice(kind: .error, message: "Bee could not save your changes: \(error.localizedDescription)")
+            fail("Bee could not save your changes: \(error.localizedDescription) Make room on the disk or check the data folder’s permissions, then make any change to try again.")
         }
         await writeCollectionFiles()
     }
@@ -412,9 +415,9 @@ final class AppModel {
         do {
             try await collectionFiles.write(workspace.collections)
         } catch {
-            notice = Notice(
-                kind: .error,
-                message: "Bee could not write the collection files in \(collectionFiles.folder.path): \(error.localizedDescription)"
+            fail(
+                "Bee could not write the collection files in \(collectionFiles.folder.path): \(error.localizedDescription) "
+                    + "Check that the folder exists and can be written to, or choose another one in Settings › Collections."
             )
         }
     }
@@ -432,7 +435,7 @@ final class AppModel {
         let reading = await collectionFiles.read(
             into: workspace.collections, reserved: identifiersOutsideCollections, withheld: withheldCollections
         )
-        if let warning = reading.warnings.first { notice = Notice(kind: .error, message: warning) }
+        for warning in reading.warnings { fail(warning) }
         // The folder was read while the person may have gone on working: what it brought is merged into
         // the collections as they are now, and what was changed here meanwhile stays.
         let before = workspace.collections
@@ -466,10 +469,7 @@ final class AppModel {
     /// and a change made to it would be lost without a word.
     private func mutate(_ body: (inout Workspace) -> Void) {
         guard isLoaded, !isVaultLocked else {
-            notice = Notice(
-                kind: .error,
-                message: isVaultLocked ? "Your data is locked: unlock it first." : "Bee is still opening your data: try again in a moment."
-            )
+            fail(isVaultLocked ? "Your data is locked: unlock it first." : "Bee is still opening your data: try again in a moment.")
             return
         }
         body(&workspace)
@@ -752,7 +752,7 @@ final class AppModel {
         // A fork copies the secrets of its original: with secrets locked it would copy blanks, and a
         // merge would later put those blanks in the original.
         guard !isVaultLocked else {
-            reportProblem("Secrets are locked, and a fork copies them. Unlock them first, then fork.")
+            fail("Secrets are locked, and a fork copies them. Unlock them first, then fork.")
             return nil
         }
         var created: RequestFork?
@@ -806,23 +806,26 @@ final class AppModel {
     }
 
     /// Merges a fork into its original, removes it and shows the original.
-    func mergeFork(_ forkID: UUID, keepingOriginal: Set<RequestPart> = []) {
-        guard let fork = workspace.fork(id: forkID) else { return }
+    /// Returns whether the fork was merged.
+    @discardableResult
+    func mergeFork(_ forkID: UUID, keepingOriginal: Set<RequestPart> = []) -> Bool {
+        guard let fork = workspace.fork(id: forkID) else { return false }
         guard !isVaultLocked else {
-            reportProblem("Secrets are locked, so Bee cannot tell what this fork changed. Unlock them first, then merge.")
-            return
+            fail("Your data is locked, so Bee cannot tell what this fork changed. Unlock it, then merge.")
+            return false
         }
         var originalID: UUID?
         mutate { originalID = $0.mergeFork(forkID, keepingOriginal: keepingOriginal) }
         guard let originalID else {
-            reportProblem("The original of “\(fork.name)” is no longer in a collection, so there is nothing to merge into.")
-            return
+            fail("The original of “\(fork.name)” is no longer in a collection, so there is nothing to merge into.")
+            return false
         }
         sessions[forkID]?.task?.cancel()
         sessions[forkID] = nil
         for session in sessions.values { refresh(session) }
         selection = .request(originalID)
         inform("Merged “\(fork.name)” into “\(fork.item.name)”.")
+        return true
     }
 
     /// Turns a fork into a request of the collection, beside its original.
@@ -1261,12 +1264,12 @@ final class AppModel {
             let collection = try Importer.collection(from: data)
             mutate { $0.collections.append(collection) }
             selection = .collection(collection.id)
-            return "Imported collection “\(collection.name)” (\(collection.allRequests.count) requests)."
+            return "Imported collection “\(collection.name)” (\(Wording.counted(collection.allRequests.count, "request", "requests")))."
         case .postmanEnvironment, .beeEnvironment:
             let environment = try Importer.environment(from: data)
             mutate { $0.environments.append(environment) }
             selection = .environment(environment.id)
-            return "Imported environment “\(environment.name)” (\(environment.variables.count) variables)."
+            return "Imported environment “\(environment.name)” (\(Wording.counted(environment.variables.count, "variable", "variables")))."
         case nil:
             throw ImportError.unrecognizedFormat
         }
@@ -1363,11 +1366,31 @@ final class AppModel {
 
     // MARK: Notices
 
+    /// Queues a notice. The same message is not queued twice, and a line of information that has not been
+    /// read yet gives way to the next one: what stays is what matters to read.
+    func post(_ notice: Notice) {
+        guard !notices.contains(where: { $0.kind == notice.kind && $0.message == notice.message }) else { return }
+        if notice.isPassing, let last = notices.indices.last, notices[last].isPassing {
+            notices[last] = notice
+        } else {
+            notices.append(notice)
+        }
+    }
+
+    func dismissNotice(_ id: Notice.ID) {
+        notices.removeAll { $0.id == id }
+    }
+
     func report(_ error: any Error) {
-        notice = Notice(kind: .error, message: error.localizedDescription)
+        fail(error.localizedDescription)
+    }
+
+    /// An error in Bee's own words: what happened, and what to do.
+    func fail(_ message: String) {
+        post(Notice(kind: .error, message: message))
     }
 
     func inform(_ message: String) {
-        notice = Notice(kind: .info, message: message)
+        post(Notice(kind: .info, message: message))
     }
 }

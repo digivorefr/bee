@@ -26,10 +26,14 @@ public enum URLTemplate {
     /// Joins the base and the enabled rows with non-empty keys into the string shown in the address field.
     /// A secret row whose value is not solely made of placeholders is shown as ``mask``.
     public static func join(base: String, params: [KeyValue]) -> String {
-        let query = params
+        join(base: base, query: params
             .filter { $0.isEnabled && !$0.key.isEmpty }
             .map { "\($0.key)=\(shownValue(of: $0))" }
-            .joined(separator: "&")
+            .joined(separator: "&"))
+    }
+
+    /// Adds query text to an address, before its fragment and after any query it already has.
+    public static func join(base: String, query: String) -> String {
         guard !query.isEmpty else { return base }
         let delimiters = delimiters(in: base)
         let head = String(base[..<(delimiters.fragment ?? base.endIndex)])

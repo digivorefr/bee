@@ -1,7 +1,7 @@
 import BeeCore
 import SwiftUI
 
-/// The window: the sidebar and the page of what is selected, or what says the data is locked.
+/// The window: the sidebar and the page of what is selected, or what says the data is locked or being opened.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
@@ -10,6 +10,8 @@ struct RootView: View {
         if model.isVaultLocked {
             VaultLockedView()
                 .focusedSceneValue(\.shellFocus, model.shellFocus)
+        } else if !model.isLoaded {
+            OpeningView()
         } else {
             workspace
         }
@@ -30,9 +32,10 @@ struct RootView: View {
                 .sheet(item: Binding(get: { model.agents.question }, set: { _ in })) { question in
                     AgentQuestionSheet(question: question).environment(model)
                 }
+                // A question of an agent takes the window's one sheet: the review steps aside and comes back after.
                 .sheet(isPresented: Binding(
-                    get: { ShellState.shared.mergingFork != nil },
-                    set: { if !$0 { ShellState.shared.mergingFork = nil } }
+                    get: { ShellState.shared.mergingFork != nil && model.agents.question == nil },
+                    set: { if !$0, model.agents.question == nil { ShellState.shared.mergingFork = nil } }
                 )) {
                     if let forkID = ShellState.shared.mergingFork {
                         ForkMergeSheet(forkID: forkID).environment(model)
@@ -132,6 +135,31 @@ private struct VaultLockedView: View {
     }
 }
 
+/// The window while Bee reads its data. Said only when that takes a moment, as when the Keychain asks first:
+/// a launch that is quick shows nothing in between.
+private struct OpeningView: View {
+    @ViewState private var isShown = false
+
+    var body: some View {
+        VStack(spacing: Theme.Space.m) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Opening your data…")
+                .font(Theme.text())
+                .foregroundStyle(Theme.inkSecondary)
+        }
+        .opacity(isShown ? 1 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .bottomTrailing) { CombField() }
+        .background(Theme.paper)
+        .clipped()
+        .task {
+            try? await Task.sleep(for: ShellMetrics.openingDelay)
+            isShown = true
+        }
+    }
+}
+
 /// The current notice, at the bottom of the page. A message leaves by itself; an error stays
 /// until it is dismissed or replaced.
 private struct NoticeBanner: View {
@@ -153,14 +181,21 @@ private struct NoticeBanner: View {
                         .lineLimit(4)
                         .textSelection(.enabled)
                     if notice.action == .showUpdate {
-                        Button("See Update") {
-                            model.notice = nil
+                        Button("See update") {
+                            model.dismissNotice(notice.id)
                             openWindow(id: UpdateModel.windowID)
                         }
                         .buttonStyle(OutlineButtonStyle())
                     }
+                    if model.notices.count > 1 {
+                        Text("1 of \(model.notices.count)")
+                            .font(Theme.text(Theme.Size.caption))
+                            .foregroundStyle(Theme.inkSecondary)
+                            .monospacedDigit()
+                            .fixedSize()
+                    }
                     Button {
-                        model.notice = nil
+                        model.dismissNotice(notice.id)
                     } label: {
                         Image(systemName: "xmark")
                             .font(Theme.text(Theme.Size.caption, weight: .medium))
@@ -182,7 +217,7 @@ private struct NoticeBanner: View {
         .task(id: model.notice?.id) {
             guard let notice = model.notice, notice.kind == .info, notice.action == nil else { return }
             try? await Task.sleep(for: ShellMetrics.noticeLifetime)
-            if !Task.isCancelled, model.notice?.id == notice.id { model.notice = nil }
+            if !Task.isCancelled { model.dismissNotice(notice.id) }
         }
     }
 }

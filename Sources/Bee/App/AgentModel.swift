@@ -102,7 +102,7 @@ final class AgentModel {
         if model.settings.agentsEnabled, !isListening {
             let descriptor = LocalSocket.listen(at: socketPath) ?? -1
             guard descriptor >= 0 else {
-                model.reportProblem("Bee could not open its connection for agents. Turn Settings › Agents off and on again.")
+                model.fail("Bee could not open its connection for agents. Turn Settings › Agents off and on again.")
                 return
             }
             listener = descriptor
@@ -120,7 +120,7 @@ final class AgentModel {
             listener = -1
             isListening = false
             // Turned off, nothing an agent asked stays: neither a question nor what was allowed.
-            let pending = (question.map { [$0] } ?? []) + waiting
+            let pending = pendingQuestions
             question = nil
             waiting = []
             pending.forEach { $0.answer(nil) }
@@ -273,6 +273,8 @@ final class AgentModel {
         return (headers, parameters)
     }
 
+    private static let lockedReply = "Bee’s data is locked: the person has to unlock it in Bee first."
+
     private func answer(_ call: AgentCall, program: AgentProgram?, connection: UUID) async -> AgentReply {
         defer { withdrawn.remove(connection) }
         // What a program calls itself, and its path, are shown to the person: each stays one line.
@@ -284,6 +286,8 @@ final class AgentModel {
         }
         let turnedOff = "Agents are not allowed in Bee (Settings › Agents)."
         guard let model, model.settings.agentsEnabled else { return refuse(turnedOff) }
+        // Locked or still opening, Bee holds nothing to answer with, and the window can ask nothing.
+        guard model.isLoaded, !model.isVaultLocked else { return refuse(Self.lockedReply) }
         guard let tool = AgentTool(rawValue: call.tool) else { return refuse("Bee has no such tool.") }
         guard let program else { return refuse("Bee could not tell which program started the relay, so it answers nothing.") }
         let identity = program.identity
@@ -356,7 +360,7 @@ final class AgentModel {
             return AgentReply(id: call.id, text: AgentReader.text(AgentReader.environments(model.workspace)))
         case .sendRequest:
             guard let id = argument("request_id"), openRequest(id) != nil else { return refuse(unknownRequest) }
-            guard !model.isVaultLocked else { return refuse("Secrets are locked in Bee: the person has to unlock them first.") }
+            guard !model.isVaultLocked else { return refuse(Self.lockedReply) }
             // The environment an agent names is used for this send only: it knows it by its name, never
             // by what it holds, and the one the person works with stays as it is.
             var named: UUID?
@@ -376,11 +380,11 @@ final class AgentModel {
             return await send(id, in: named, call: call, program: identity, name: name, connection: connection)
         case .getResponse:
             guard let id = argument("request_id"), openRequest(id) != nil else { return refuse(unknownRequest) }
-            guard !model.isVaultLocked else { return refuse("Secrets are locked in Bee: the person has to unlock them first.") }
+            guard !model.isVaultLocked else { return refuse(Self.lockedReply) }
             return await response(of: id, call: call, program: identity, name: name, connection: connection)
         case .proposeChange:
             guard let found = openRequest(argument("request_id")) else { return refuse(unknownRequest) }
-            guard !model.isVaultLocked else { return refuse("Secrets are locked in Bee: the person has to unlock them first.") }
+            guard !model.isVaultLocked else { return refuse(Self.lockedReply) }
             return propose(on: found, call: call, program: name, identity: identity)
         }
     }
@@ -421,7 +425,7 @@ final class AgentModel {
         let item = found.item
         var parts: [String] = []
         let headers = item.headers.count { $0.isEnabled && !$0.key.isEmpty }
-        if headers > 0 { parts.append(headers == 1 ? "1 header" : "\(headers) headers") }
+        if headers > 0 { parts.append(Wording.counted(headers, "header", "headers")) }
         if item.body.mode != .none { parts.append("a body") }
         let files = item.body.mode == .binary ? [item.body.binaryPath]
             : item.body.mode == .formData ? item.body.formData.filter { $0.isEnabled && $0.kind == .file }.map(\.value) : []
@@ -507,7 +511,7 @@ final class AgentModel {
             }
             if allowed == .untilQuit { sendsAllowed[approval] = shown }
         }
-        guard !model.isVaultLocked else { return refuse("Secrets are locked in Bee: the person has to unlock them first.") }
+        guard !model.isVaultLocked else { return refuse(Self.lockedReply) }
         // What is sent is the request the person agreed to and no other: an identifier held twice (a file
         // that repeats the one of a request elsewhere, of a fork) would send something else under its name.
         guard let current = openRequest(id), fingerprint(current, with: sentWith()) == shown, model.holdsOnce(id),
@@ -614,7 +618,7 @@ final class AgentModel {
             }
             responsesGiven[approval] = received
         }
-        guard !model.isVaultLocked else { return refuse("Secrets are locked in Bee: the person has to unlock them first.") }
+        guard !model.isVaultLocked else { return refuse(Self.lockedReply) }
         log(name, call.tool, "Read: \(title)")
         // As the run masked it, never as the person may have revealed it since; and again with the secrets
         // as they are now: one added since the response came is one too.
@@ -757,7 +761,7 @@ final class AgentModel {
         #if DEBUG
         if ProcessInfo.processInfo.environment["BEE_AGENT_AUTOALLOW"] == "1" { return .once }
         #endif
-        let pending = (question.map { [$0] } ?? []) + waiting
+        let pending = pendingQuestions
         guard !withdrawn.contains(connection), pending.count < Self.questionsInAll,
               pending.count(where: { $0.program == program }) < Self.questionsPerProgram else { return nil }
         NSApp.requestUserAttention(.informationalRequest)
@@ -784,7 +788,7 @@ final class AgentModel {
 
     /// The other questions asking whether this program may use Bee, answered as one was.
     private func settleIntroductions(of program: String, with answer: Question.Answer) {
-        let others = ((question.map { [$0] } ?? []) + waiting).filter { $0.introduces && $0.program == program }
+        let others = pendingQuestions.filter { $0.introduces && $0.program == program }
         others.forEach { settle($0.id, with: answer) }
     }
 
@@ -805,10 +809,18 @@ final class AgentModel {
         }
     }
 
+    /// The question on screen, then those waiting behind it.
+    private var pendingQuestions: [Question] { (question.map { [$0] } ?? []) + waiting }
+
+    /// Bee is quitting: every question goes, unanswered.
+    func withdrawQuestions() {
+        pendingQuestions.forEach { settle($0.id, with: nil) }
+    }
+
     /// A program left before its call was answered: its questions go, unanswered.
     private func withdraw(_ connection: UUID) {
         withdrawn.insert(connection)
-        let left = ((question.map { [$0] } ?? []) + waiting).filter { $0.connection == connection }
+        let left = pendingQuestions.filter { $0.connection == connection }
         left.forEach { settle($0.id, with: nil) }
     }
 

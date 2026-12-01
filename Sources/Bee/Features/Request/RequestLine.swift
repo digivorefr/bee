@@ -158,7 +158,7 @@ struct RequestLineView: View {
             Button("Duplicate") { model.duplicateRequest(session.id) }
             if let fork = model.fork(id: session.id) {
                 Divider()
-                Button("Merge into Original…") { ShellState.shared.mergingFork = fork.id }
+                Button("Merge into Original…") { ShellActions.reviewMerge(of: fork, model: model) }
                 Button("Keep as New Request") { model.keepForkAsRequest(fork.id) }
                 Button("Show Original") { model.selection = .request(fork.originID) }
                 Button("Discard Fork") { ShellActions.discardFork(fork, model: model) }

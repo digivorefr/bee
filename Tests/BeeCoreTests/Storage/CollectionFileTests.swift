@@ -537,8 +537,7 @@ import Testing
         #expect(merged.allRequests.map(\.name) == ["Ping"])
     }
 
-    @Test(.disabled("BUG: a request deleted on one side but moved on the other comes back instead of staying deleted"))
-    func aRequestDeletedOnOneSideAndMovedOnTheOtherIsDeleted() throws {
+    @Test func aRequestDeletedOnOneSideAndMovedOnTheOtherIsDeleted() throws {
         let base = Self.collection()
         let known = try file(base)
         let folderID = base.items[0].id

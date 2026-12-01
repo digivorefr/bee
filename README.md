@@ -48,6 +48,7 @@ Without the key nothing opens and nothing is written: the window says the data i
 
 - `{{name}}` anywhere in a request is replaced by the variable of that name: the active environment first, then the collection, then the globals.
 - A path segment written `:name` (`/tickets/:ticketId`) is a path variable. Its value is set under **Path variables** and may use `{{variables}}`; left empty, it takes the variable of the same name. The value is percent-encoded as one segment (`a/b` is sent as `a%2Fb`), where a `{{placeholder}}` typed in the URL is pasted as it is.
+- A parameter is sent as it is written, as in Postman, curl and a browser: what is already percent-encoded stays as it is, and a `+` is a space (write `%2B` for a plus). A `+` that a variable or a secret brings is a plus.
 
 ## Collection files
 

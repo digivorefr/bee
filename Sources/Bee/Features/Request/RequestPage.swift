@@ -159,7 +159,7 @@ private struct RequestSectionSummary: View {
         case .postResponseScript:
             scriptSummary(item.postResponseScript)
         case .settings:
-            words(Self.settingsSummary(item.settings))
+            words(RequestText.summary(of: item.settings))
         }
     }
 
@@ -184,23 +184,9 @@ private struct RequestSectionSummary: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            words(lines.isEmpty ? "Empty" : RequestText.counted(lines.count, "line", "lines"))
+            words(RequestText.length(ofScript: script))
                 .layoutPriority(1)
         }
-    }
-
-    static func settingsSummary(_ settings: RequestSettings) -> String {
-        var parts: [String] = []
-        if let timeout = settings.timeout {
-            parts.append("Timeout \(RequestSettingsEditor.describe(timeout)) s")
-        }
-        if let follows = settings.followRedirects {
-            parts.append(follows ? "Follows redirects" : "Does not follow redirects")
-        }
-        if let verifies = settings.verifyTLS {
-            parts.append(verifies ? "Verifies TLS certificates" : "Does not verify TLS certificates")
-        }
-        return parts.isEmpty ? "Application settings" : parts.joined(separator: " · ")
     }
 }
 

@@ -32,8 +32,12 @@ public enum CurlCodec {
         }
 
         // Query: rows, then an API key sent in the query
-        var rows = item.queryParams.filter { $0.isEnabled && !$0.key.isEmpty }.map {
-            KeyValue(key: encode($0.key), value: encode($0.isSecret ? slot($0.value) : $0.value))
+        let queryRows = item.queryParams.filter { $0.isEnabled && !$0.key.isEmpty }
+        var rows = queryRows.map {
+            KeyValue(
+                key: encode(PercentCoding.spacingPluses(inQuery: $0.key)),
+                value: encode($0.isSecret ? slot($0.value) : PercentCoding.spacingPluses(inQuery: $0.value))
+            )
         }
         // Headers: the person's rows win over derived ones
         var headers: [(name: String, value: String)] = item.headers.filter { $0.isEnabled && !$0.key.isEmpty }.map {
@@ -60,8 +64,10 @@ public enum CurlCodec {
                 switch auth.apiKeyLocation {
                 case .header:
                     if !hasHeader(auth.apiKeyName) { headers.append((auth.apiKeyName, value)) }
-                case .query:
+                case .query where !queryRows.contains(where: { $0.key == auth.apiKeyName }):
                     rows.append(KeyValue(key: encode(auth.apiKeyName), value: encode(value)))
+                case .query:
+                    break
                 }
             }
         }
@@ -342,15 +348,8 @@ public enum CurlCodec {
                 key: header.name, value: header.value, isSecret: CredentialHeuristics.looksSensitive(name: header.name)
             ))
         }
-        if let user {
-            let pair = user.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-            auth = AuthConfig(
-                kind: .basic, basicUsername: SecretField(value: String(pair[0])),
-                basicPassword: SecretField(value: pair.count > 1 ? String(pair[1]) : "")
-            )
-        } else if let token = parsed.bearer, !token.isEmpty {
-            auth = AuthConfig(kind: .bearer, bearerToken: SecretField(value: token))
-        } else if let header = authorizationRow {
+        // An Authorization header replaces the one curl would make from `-u` or `--oauth2-bearer`.
+        if let header = authorizationRow {
             let lowered = header.value.lowercased()
             if lowered.hasPrefix("bearer "), case let token = header.value.dropFirst(7).trimmingCharacters(in: .whitespaces),
                !token.isEmpty {
@@ -365,6 +364,14 @@ public enum CurlCodec {
             } else {
                 rows.append(KeyValue(key: header.name, value: header.value, isSecret: true))
             }
+        } else if let user {
+            let pair = user.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            auth = AuthConfig(
+                kind: .basic, basicUsername: SecretField(value: String(pair[0])),
+                basicPassword: SecretField(value: pair.count > 1 ? String(pair[1]) : "")
+            )
+        } else if let token = parsed.bearer, !token.isEmpty {
+            auth = AuthConfig(kind: .bearer, bearerToken: SecretField(value: token))
         }
 
         // Body
@@ -381,7 +388,13 @@ public enum CurlCodec {
             body.mode = .formData
             body.formData = parsed.forms
         } else if !parsed.data.isEmpty {
-            if parsed.json, contentType == nil { contentType = "application/json" }
+            if parsed.json {
+                // curl --json asks for JSON back too, unless the command says what it accepts.
+                if contentType == nil { contentType = "application/json" }
+                if !rows.contains(where: { $0.key.caseInsensitiveCompare("Accept") == .orderedSame }) {
+                    rows.append(KeyValue(key: "Accept", value: "application/json"))
+                }
+            }
             let removeContentType = applyData(parsed.data, contentType: contentType, to: &body)
             if removeContentType { rows.removeAll { $0.key.caseInsensitiveCompare("Content-Type") == .orderedSame } }
         }

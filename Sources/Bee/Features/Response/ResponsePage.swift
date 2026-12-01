@@ -282,7 +282,9 @@ private struct FailureHeadline: View {
                 .font(Theme.text(Theme.Size.headline))
                 .foregroundStyle(Theme.inkSecondary)
         } else {
-            let copy = FailureCopy(message: outcome.errorMessage, hasOwnPreRequestScript: session.has(.preRequestScript))
+            let copy = FailureCopy(
+                message: outcome.errorMessage, failure: outcome.failure, hasOwnPreRequestScript: session.has(.preRequestScript)
+            )
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
                     CellMark("xmark", color: Theme.negative, size: Theme.Size.headline)
@@ -308,48 +310,39 @@ private struct FailureHeadline: View {
     }
 }
 
-/// Splits what the core reports into what happened (the headline) and what to do (one sentence).
+/// What happened (the headline) and what to do (one sentence), from the kind of failure the core reports.
 struct FailureCopy {
     var headline: String
     var advice: String
     var opensPreRequestScript = false
 
-    init(message: String?, hasOwnPreRequestScript: Bool) {
+    init(message: String?, failure: RunFailure?, hasOwnPreRequestScript: Bool) {
         let message = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let checkNetwork = "Check the address and your network connection, then send again."
-        if message.isEmpty {
-            headline = "No response"
-            advice = checkNetwork
-        } else if message.hasPrefix("Pre-request script failed") {
-            headline = message
-            if hasOwnPreRequestScript {
-                advice = "Open the pre-request script, fix the error, then send again."
-                opensPreRequestScript = true
-            } else {
-                advice = "The script belongs to the collection or a folder of this request. Fix it there, then send again."
-            }
-        } else if message == TransportError.timedOut.errorDescription {
-            headline = message
+        headline = message.isEmpty ? "No response" : message
+        switch failure {
+        case .preRequestScript where hasOwnPreRequestScript:
+            advice = "Open the pre-request script, fix the error, then send again."
+            opensPreRequestScript = true
+        case .preRequestScript:
+            advice = "The script belongs to the collection or a folder of this request. Fix it there, then send again."
+        case .timedOut:
             advice = "The server took too long to answer. Send again, or allow more time in the request settings."
-        } else if message.hasPrefix("The request has no URL") {
-            headline = message
+        case .noURL:
             advice = "Enter a URL in the request line, then send."
-        } else if message.hasPrefix("Invalid URL") {
-            headline = message
+        case .invalidURL:
             advice = "Check the address and the variables it uses, then send again."
-        } else if message.hasPrefix("File not found") {
-            headline = message
+        case .fileNotFound:
             advice = "Choose the file again in the request body, then send again."
-        } else if message.hasPrefix("Invalid GraphQL variables") {
-            headline = message
+        case .invalidGraphQLVariables:
             advice = "Fix the GraphQL variables in the request body, then send again."
-        } else if let split = [". ", "? ", "! "].compactMap({ message.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) {
-            // The core already says what to do: its first sentence is the headline.
-            headline = String(message[..<message.index(after: split.lowerBound)])
-            advice = String(message[split.upperBound...])
-        } else {
-            headline = message
-            advice = checkNetwork
+        case .cancelled, .fileNotChosen, .network, .other, nil:
+            // The core already says what to do after its first sentence, when it does.
+            if let split = [". ", "? ", "! "].compactMap({ message.range(of: $0) }).min(by: { $0.lowerBound < $1.lowerBound }) {
+                headline = String(message[..<message.index(after: split.lowerBound)])
+                advice = String(message[split.upperBound...])
+            } else {
+                advice = "Check the address and your network connection, then send again."
+            }
         }
     }
 }
@@ -375,8 +368,11 @@ private struct OutcomeView: View {
                             .font(Theme.text(Theme.Size.caption))
                             .foregroundStyle(Theme.inkSecondary)
                         Button("Reveal") {
+                            let asked = session.receivedAt
                             Task {
                                 guard await model.authorizeReveal() else { return }
+                                // Another response may have come in while Touch ID was asked: reveal only this one.
+                                guard session.receivedAt == asked, session.outcome?.response == outcome.response else { return }
                                 session.shownResponse = outcome.response
                                 session.hidesEchoedSecrets = false
                             }

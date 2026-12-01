@@ -27,6 +27,8 @@ enum ShellMetrics {
     static let lockedTextWidth: CGFloat = 420
     static let pageMaxWidth: CGFloat = 860
     static let noticeLifetime: Duration = .seconds(5)
+    /// How long opening the data may take before the window says it is opening.
+    static let openingDelay: Duration = .milliseconds(400)
 }
 
 // MARK: - Shell state
@@ -94,7 +96,7 @@ final class ShellState {
         }
 
         private static func requests(_ count: Int) -> String {
-            count == 1 ? "1 request" : "\(count) requests"
+            Wording.counted(count, "request", "requests")
         }
     }
 
@@ -375,11 +377,6 @@ extension AppModel {
         if case .request(let id) = selection { return id }
         return nil
     }
-
-    /// Shows an error the shell words itself.
-    func reportProblem(_ message: String) {
-        notice = Notice(kind: .error, message: message)
-    }
 }
 
 extension Folder {
@@ -469,6 +466,16 @@ enum ShellActions {
         }
     }
 
+    /// Shows what merging a fork would change. Locked, Bee cannot tell what a fork changed in a secret: it says
+    /// so instead of opening a review that could not be acted on.
+    static func reviewMerge(of fork: RequestFork, model: AppModel) {
+        guard !model.isVaultLocked else {
+            model.fail("Your data is locked, so Bee cannot tell what this fork changed. Unlock it, then merge.")
+            return
+        }
+        ShellState.shared.mergingFork = fork.id
+    }
+
     /// Discards a fork at once when it changed nothing; asks first otherwise.
     static func discardFork(_ fork: RequestFork, model: AppModel) {
         // With secrets locked, a fork that only changed a secret looks unchanged: ask anyway.
@@ -493,45 +500,45 @@ enum ShellActions {
         importFiles(panel.urls, model: model)
     }
 
-    /// Imports each file; the notice tells what the last one added, or what went wrong.
+    /// Imports each file. One notice tells what was added; each file that could not be imported has its own.
     @discardableResult
     static func importFiles(_ urls: [URL], model: AppModel) -> Bool {
         let files = urls.filter { $0.isFileURL && $0.pathExtension.lowercased() == "json" }
         guard !files.isEmpty else {
-            model.reportProblem("Bee imports .json files: Postman exports and Bee archives. Drop one of those.")
+            model.fail("Bee imports .json files: Postman exports and Bee archives. Drop one of those.")
             return false
         }
-        var imported = false
+        var added: [String] = []
+        defer { if !added.isEmpty { model.inform(added.joined(separator: " ")) } }
         for url in files {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let data = try Data(contentsOf: url)
-                model.inform(try model.importData(data))
-                imported = true
+                added.append(try model.importData(data))
             } catch let error as ImportError {
-                model.reportProblem("“\(url.lastPathComponent)” was not imported. \(error.localizedDescription)")
+                model.fail("“\(url.lastPathComponent)” was not imported. \(error.localizedDescription)")
             } catch {
-                model.reportProblem(
+                model.fail(
                     "Bee could not read “\(url.lastPathComponent)”: \(error.localizedDescription) Check the file, then try again."
                 )
             }
         }
-        return imported
+        return !added.isEmpty
     }
 
     static func importCurlFromClipboard(_ model: AppModel) {
         let text = NSPasteboard.general.string(forType: .string)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !text.isEmpty else {
-            model.reportProblem("The clipboard holds no text. Copy a cURL command, then try again.")
+            model.fail("The clipboard holds no text. Copy a cURL command, then try again.")
             return
         }
         do {
             try model.importCurl(text)
             model.inform("Created a draft from the cURL command.")
         } catch {
-            model.reportProblem(
+            model.fail(
                 "The clipboard does not hold a cURL command Bee can read. Copy a command that starts with “curl”, then try again."
             )
         }
@@ -575,7 +582,7 @@ enum ShellActions {
             try content.write(to: url, options: .atomic)
             model.inform("Exported the \(kind) “\(name)” to \(url.lastPathComponent), without its secrets.")
         } catch {
-            model.reportProblem(
+            model.fail(
                 "Bee could not export “\(name)”: \(error.localizedDescription) Choose another location, then try again."
             )
         }

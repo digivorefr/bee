@@ -166,6 +166,27 @@ extension View {
 }
 
 enum RequestText {
+    /// How long a script is: "Empty", "1 line", "12 lines". Blank lines are not counted.
+    static func length(ofScript script: String) -> String {
+        let lines = script.split(whereSeparator: \.isNewline).count { !$0.allSatisfy(\.isWhitespace) }
+        return lines == 0 ? "Empty" : Wording.counted(lines, "line", "lines")
+    }
+
+    /// The settings a request overrides, or that it follows the application's.
+    static func summary(of settings: RequestSettings) -> String {
+        var parts: [String] = []
+        if let timeout = settings.timeout {
+            parts.append("Timeout \(RequestSettingsEditor.describe(timeout)) s")
+        }
+        if let follows = settings.followRedirects {
+            parts.append(follows ? "Follows redirects" : "Does not follow redirects")
+        }
+        if let verifies = settings.verifyTLS {
+            parts.append(verifies ? "Verifies TLS certificates" : "Does not verify TLS certificates")
+        }
+        return parts.isEmpty ? "Application settings" : parts.joined(separator: " · ")
+    }
+
     /// What may be drawn in place of a credential: its placeholders, or the mask.
     static func sealed(_ value: String) -> String {
         TemplateEngine.isPlaceholderOnly(value) ? value.trimmingCharacters(in: .whitespaces) : URLTemplate.mask
@@ -178,10 +199,6 @@ enum RequestText {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         return String(line.prefix(limit))
-    }
-
-    static func counted(_ count: Int, _ singular: String, _ plural: String) -> String {
-        "\(count) \(count == 1 ? singular : plural)"
     }
 }
 

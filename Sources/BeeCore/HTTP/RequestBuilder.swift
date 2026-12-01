@@ -74,13 +74,15 @@ public enum RequestBuilder {
         let address = renderedURL.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else { throw .emptyURL }
 
-        // Query rows, then an API key sent as a query parameter
+        // Query rows, then an API key sent as a query parameter. A secret is a value, never address text.
         var query: [QueryPair] = []
         for row in item.queryParams where row.isEnabled {
-            let key = renderer.render(row.key)
+            let key = renderer.render(PercentCoding.spacingPluses(inQuery: row.key))
             let name = key.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { continue }
-            let value = renderer.render(row.value, isSecretSlot: row.isSecret)
+            let value = renderer.render(
+                row.isSecret ? row.value : PercentCoding.spacingPluses(inQuery: row.value), isSecretSlot: row.isSecret
+            )
             query.append(QueryPair(
                 key: name, value: value.text,
                 shownKey: key.shown.trimmingCharacters(in: .whitespacesAndNewlines), shownValue: value.shown

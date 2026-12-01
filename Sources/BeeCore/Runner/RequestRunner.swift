@@ -44,11 +44,46 @@ public struct SentRequest: Hashable, Sendable {
     }
 }
 
+/// Why an exchange gave no response, for what to say about it; the message says the rest.
+public enum RunFailure: String, Codable, Hashable, Sendable {
+    case cancelled
+    case preRequestScript
+    case noURL
+    case invalidURL
+    case fileNotFound
+    case fileNotChosen
+    case invalidGraphQLVariables
+    case timedOut
+    /// The host was not found, did not answer, or the secure connection failed.
+    case network
+    case other
+
+    init(_ error: RequestBuildError) {
+        self = switch error {
+        case .emptyURL: .noURL
+        case .invalidURL: .invalidURL
+        case .fileNotFound: .fileNotFound
+        case .fileNotChosen: .fileNotChosen
+        case .invalidGraphQLVariables: .invalidGraphQLVariables
+        }
+    }
+
+    init(_ error: TransportError) {
+        self = switch error {
+        case .cancelled: .cancelled
+        case .timedOut: .timedOut
+        case .cannotFindHost, .cannotConnect, .secureConnectionFailed: .network
+        case .other: .other
+        }
+    }
+}
+
 public struct RunOutcome: Sendable {
     public var response: HTTPResponse?
     /// Why there is no response (script failure, invalid request, network error), ready to show.
     public var errorMessage: String?
-    public var wasCancelled: Bool
+    public var failure: RunFailure?
+    public var wasCancelled: Bool { failure == .cancelled }
     public var tests: [TestResult]
     /// Console lines of both script phases, secrets masked.
     public var console: [ConsoleEntry]
@@ -93,7 +128,7 @@ public final class RequestRunner: Sendable {
         var console: [ConsoleEntry] = []
         var response: HTTPResponse?
         var errorMessage: String?
-        var wasCancelled = false
+        var failure: RunFailure?
         var built: BuildOutput?
         var unresolved: [String] = []
         // Every scope snapshot and every value written to a secret, so masking covers values a
@@ -116,8 +151,9 @@ public final class RequestRunner: Sendable {
             tests += output.tests
             console += output.console
             Self.apply(output.request, replacing: before, to: &item)
-            if let failure = output.failure {
-                errorMessage = Self.describe(failure, phase: "Pre-request script")
+            if let scriptFailure = output.failure {
+                errorMessage = Self.describe(scriptFailure, phase: "Pre-request script")
+                failure = .preRequestScript
             }
         }
 
@@ -138,18 +174,22 @@ public final class RequestRunner: Sendable {
                 built = output
                 unresolved = output.unresolvedVariables
                 response = try await transport.send(output.request)
+            } catch let error as RequestBuildError {
+                failure = RunFailure(error)
+                errorMessage = error.localizedDescription
             } catch let error as TransportError {
-                wasCancelled = error == .cancelled
+                failure = RunFailure(error)
                 errorMessage = error.localizedDescription
             } catch is CancellationError {
-                wasCancelled = true
-                errorMessage = "The request was cancelled."
+                failure = .cancelled
+                errorMessage = TransportError.cancelled.localizedDescription
             } catch {
+                failure = .other
                 errorMessage = error.localizedDescription
             }
         } else if errorMessage == nil {
-            wasCancelled = true
-            errorMessage = "The request was cancelled."
+            failure = .cancelled
+            errorMessage = TransportError.cancelled.localizedDescription
         }
 
         // 3. Post-response scripts.
@@ -206,13 +246,14 @@ public final class RequestRunner: Sendable {
             statusText: response?.statusText,
             duration: response?.duration,
             size: response?.size,
-            errorMessage: errorMessage.map(redactor.redact)
+            errorMessage: errorMessage.map(redactor.redact),
+            failure: failure
         )
 
         return RunOutcome(
             response: response,
             errorMessage: errorMessage.map(redactor.redact),
-            wasCancelled: wasCancelled,
+            failure: failure,
             tests: tests,
             console: console,
             sentRequest: sent,
@@ -254,9 +295,12 @@ public final class RequestRunner: Sendable {
     private static func scriptRequest(for item: RequestItem) -> ScriptRequest {
         let query = item.queryParams
             .filter { $0.isEnabled && !$0.key.isEmpty }
-            .map { $0.value.isEmpty ? $0.key : "\($0.key)=\($0.value)" }
+            .map { row in
+                let key = escaped(row.key, in: .key)
+                return row.value.isEmpty ? key : "\(key)=\(escaped(row.value, in: .value))"
+            }
             .joined(separator: "&")
-        let url = query.isEmpty ? item.url : item.url + (item.url.contains("?") ? "&" : "?") + query
+        let url = URLTemplate.join(base: item.url, query: query)
         let headers = item.headers
             .filter { $0.isEnabled && !$0.key.isEmpty }
             .map { HeaderEntry(name: $0.key, value: $0.value) }
@@ -264,6 +308,20 @@ public final class RequestRunner: Sendable {
             method: item.method.rawValue, url: url, headers: headers,
             body: item.body.mode == .raw ? item.body.raw : nil
         )
+    }
+
+    private enum QueryPart {
+        case key, value
+    }
+
+    /// A row's text as it stands in the address a script reads: a `&`, a `#` (and in a key a `=`) typed in it is
+    /// percent-encoded, so the address splits back into the same rows. Placeholders are left as they are.
+    private static func escaped(_ text: String, in part: QueryPart) -> String {
+        PercentCoding.mapText(of: text) { literal in
+            var result = literal.replacingOccurrences(of: "&", with: "%26").replacingOccurrences(of: "#", with: "%23")
+            if part == .key { result = result.replacingOccurrences(of: "=", with: "%3D") }
+            return result
+        }
     }
 
     /// Writes what a pre-request script changed back into the request, touching only what changed.
@@ -274,7 +332,15 @@ public final class RequestRunner: Sendable {
         if after.url != before.url {
             let parts = URLTemplate.split(after.url)
             item.url = parts.base
-            item.queryParams = parts.params
+            let previous = item.queryParams
+            item.queryParams = URLTemplate.merge(parsed: parts.params, into: previous).map { row in
+                // A row the script left as it read it keeps its text: the escapes were for the address only.
+                guard let kept = previous.first(where: { $0.id == row.id }) else { return row }
+                var row = row
+                if row.key == escaped(kept.key, in: .key) { row.key = kept.key }
+                if row.value == escaped(kept.value, in: .value) { row.value = kept.value }
+                return row
+            }
         }
         if after.headers != before.headers {
             var remaining = item.headers.filter { $0.isEnabled && !$0.key.isEmpty }

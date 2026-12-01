@@ -88,7 +88,7 @@ struct BeeCommands: Commands {
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .disabled(focus?.canFork == false)
                 Button("Merge Fork into Original…") {
-                    if let fork = model.selectedFork { ShellState.shared.mergingFork = fork.id }
+                    if let fork = model.selectedFork { ShellActions.reviewMerge(of: fork, model: model) }
                 }
                 .disabled(focus?.isFork != true)
             }

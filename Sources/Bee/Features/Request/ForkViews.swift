@@ -44,7 +44,7 @@ struct ForkBanner: View {
                 .lineLimit(1)
                 .help(differing.map(\.title).joined(separator: ", "))
             Spacer(minLength: Theme.Space.s)
-            Button("Merge…") { ShellState.shared.mergingFork = fork.id }
+            Button("Merge…") { ShellActions.reviewMerge(of: fork, model: model) }
                 .buttonStyle(OutlineButtonStyle())
                 .disabled(differing.isEmpty || model.isVaultLocked)
                 .help(
@@ -129,11 +129,11 @@ struct ForkMergeSheet: View {
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button("Merge") {
-                model.mergeFork(forkID, keepingOriginal: keepsOriginal)
-                dismiss()
+                // Refused (the data was locked meanwhile), the review stays with the reason under it.
+                if model.mergeFork(forkID, keepingOriginal: keepsOriginal) { dismiss() }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(comparison.differing.isEmpty)
+            .disabled(comparison.differing.isEmpty || model.isVaultLocked)
         }
         .buttonStyle(OutlineButtonStyle())
     }
@@ -222,11 +222,7 @@ enum ForkSummary {
         case .postResponseScript:
             return script(item.postResponseScript)
         case .settings:
-            var parts: [String] = []
-            if let timeout = item.settings.timeout { parts.append("Timeout \(RequestSettingsEditor.describe(timeout)) s") }
-            if let follows = item.settings.followRedirects { parts.append(follows ? "Follows redirects" : "Does not follow redirects") }
-            if let verifies = item.settings.verifyTLS { parts.append(verifies ? "Verifies TLS" : "Does not verify TLS") }
-            return parts.isEmpty ? "Application settings" : parts.joined(separator: " · ")
+            return RequestText.summary(of: item.settings)
         }
     }
 
@@ -239,7 +235,7 @@ enum ForkSummary {
     }
 
     private static func script(_ text: String) -> String {
-        let lines = text.split(whereSeparator: \.isNewline).count
-        return lines == 0 ? "Empty" : RequestText.counted(lines, "line", "lines") + "  ·  " + RequestText.folded(text, limit: 80)
+        let length = RequestText.length(ofScript: text)
+        return length == "Empty" ? length : length + "  ·  " + RequestText.folded(text, limit: 80)
     }
 }

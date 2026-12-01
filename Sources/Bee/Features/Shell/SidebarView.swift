@@ -70,11 +70,12 @@ struct SidebarView: View {
         .onChange(of: model.selection, initial: true) { _, selection in
             shell.reveal(selection, in: model.workspace)
         }
+        // A question of an agent comes first: the confirmation steps aside and comes back after.
         .confirmationDialog(
             shell.pendingDelete?.title ?? "",
             isPresented: Binding(
-                get: { shell.pendingDelete != nil },
-                set: { if !$0 { shell.pendingDelete = nil } }
+                get: { shell.pendingDelete != nil && model.agents.question == nil },
+                set: { if !$0, model.agents.question == nil { shell.pendingDelete = nil } }
             ),
             presenting: shell.pendingDelete
         ) { pending in
@@ -224,7 +225,7 @@ struct SidebarView: View {
         )
         .tag(selection)
         .contextMenu {
-            Button("Merge into Original…") { shell.mergingFork = fork.id }
+            Button("Merge into Original…") { ShellActions.reviewMerge(of: fork, model: model) }
             Button("Keep as New Request") { model.keepForkAsRequest(fork.id) }
             Button("Rename") { beginRename(selection, name: fork.name) }
             Divider()

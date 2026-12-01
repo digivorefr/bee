@@ -88,6 +88,12 @@ enum PercentCoding {
         return String(decoding: output, as: UTF8.self)
     }
 
+    /// A query row as a person writes it is address text, as in Postman, curl and a browser: a `+` in it is a
+    /// space. Only the literal text is read so; a `+` a variable brings stays a plus, `%2B` once encoded.
+    static func spacingPluses(inQuery template: String) -> String {
+        mapText(of: template) { $0.replacingOccurrences(of: "+", with: "%20") }
+    }
+
     /// Applies `transform` to the literal text of a template and leaves its `{{placeholders}}` untouched.
     static func mapText(of template: String, _ transform: (String) -> String) -> String {
         TemplateEngine.tokens(in: template).reduce(into: "") { result, token in

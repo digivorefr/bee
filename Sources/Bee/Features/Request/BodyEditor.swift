@@ -140,9 +140,9 @@ struct BodyEditor: View {
             let line = RequestText.folded(body.raw)
             return line.isEmpty ? (nil, "Empty") : (line, nil)
         case .urlEncoded:
-            return (nil, RequestText.counted(body.urlEncoded.count, "field", "fields"))
+            return (nil, Wording.counted(body.urlEncoded.count, "field", "fields"))
         case .formData:
-            return (nil, RequestText.counted(body.formData.count, "field", "fields"))
+            return (nil, Wording.counted(body.formData.count, "field", "fields"))
         case .binary:
             let name = (body.binaryPath as NSString).lastPathComponent
             return name.isEmpty ? (nil, "No file") : (name, nil)

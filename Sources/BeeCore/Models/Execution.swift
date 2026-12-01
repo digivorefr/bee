@@ -371,12 +371,19 @@ public struct HistoryEntry: Identifiable, Hashable, Sendable, Codable {
     public var duration: TimeInterval?
     public var size: Int?
     public var errorMessage: String?
+    /// Absent in entries kept before 1.4.1.
+    public var failure: RunFailure?
+
+    /// True when the person stopped the exchange.
+    public var wasCancelled: Bool {
+        failure == .cancelled || (failure == nil && errorMessage == TransportError.cancelled.errorDescription)
+    }
 
     public init(
         id: UUID = UUID(), date: Date = Date(), request: RequestItem, sourceRequestID: UUID? = nil,
         collectionName: String? = nil, environmentName: String? = nil, resolvedURL: String = "",
         statusCode: Int? = nil, statusText: String? = nil, duration: TimeInterval? = nil,
-        size: Int? = nil, errorMessage: String? = nil
+        size: Int? = nil, errorMessage: String? = nil, failure: RunFailure? = nil
     ) {
         self.id = id
         self.date = date
@@ -390,5 +397,6 @@ public struct HistoryEntry: Identifiable, Hashable, Sendable, Codable {
         self.duration = duration
         self.size = size
         self.errorMessage = errorMessage
+        self.failure = failure
     }
 }

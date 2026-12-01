@@ -112,7 +112,7 @@ import Testing
 
     @Test func queryRowsArePercentEncoded() throws {
         let params = [
-            KeyValue(key: "q", value: "a b"), KeyValue(key: "plus", value: "1+1"), KeyValue(key: "amp", value: "a&b=c#d"),
+            KeyValue(key: "q", value: "a b"), KeyValue(key: "plus", value: "1%2B1"), KeyValue(key: "amp", value: "a&b=c#d"),
             KeyValue(key: "k e&y", value: "v"), KeyValue(key: "uni", value: "é€"), KeyValue(key: "pct", value: "100%"),
             KeyValue(key: "safe", value: "a/b:c@d,e;f'(g)*!$-._~?"),
         ]

@@ -120,21 +120,6 @@ private func variablesSummary(_ variables: [Variable]) -> String {
     return names.isEmpty ? "None" : names.joined(separator: ", ")
 }
 
-private func authorizationSummary(_ auth: AuthConfig) -> String {
-    switch auth.kind {
-    case .inherit: "Inherited from the parent"
-    case .none: "None"
-    case .bearer: "Bearer token"
-    case .basic: "Basic"
-    case .apiKey: "API key"
-    }
-}
-
-private func scriptSummary(_ script: String) -> String {
-    let lines = script.split(separator: "\n", omittingEmptySubsequences: true).count
-    return lines == 0 ? "Empty" : (lines == 1 ? "1 line" : "\(lines) lines")
-}
-
 /// The table with its checkboxes hanging in the gutter, so names line up with the headings.
 private struct HangingVariablesTable: View {
     @Binding var variables: [Variable]
@@ -254,7 +239,7 @@ struct CollectionPageView: View {
                 }
 
                 DocumentSection("Authorization", isExpanded: isExpanded(.authorization)) {
-                    QuietSummary(authorizationSummary(collection.auth))
+                    QuietSummary(AuthEditor.summary(of: collection.auth))
                 } content: {
                     AuthEditor(
                         auth: binding(\.auth, default: AuthConfig(kind: .none)), allowsInherit: false, context: context
@@ -262,13 +247,13 @@ struct CollectionPageView: View {
                 }
 
                 DocumentSection("Pre-request script", isExpanded: isExpanded(.preRequestScript)) {
-                    QuietSummary(scriptSummary(collection.preRequestScript))
+                    QuietSummary(RequestText.length(ofScript: collection.preRequestScript))
                 } content: {
                     CodeEditor(text: binding(\.preRequestScript, default: ""), language: .javascript, context: context)
                 }
 
                 DocumentSection("Post-response script", isExpanded: isExpanded(.postResponseScript)) {
-                    QuietSummary(scriptSummary(collection.postResponseScript))
+                    QuietSummary(RequestText.length(ofScript: collection.postResponseScript))
                 } content: {
                     CodeEditor(text: binding(\.postResponseScript, default: ""), language: .javascript, context: context)
                 }
@@ -326,19 +311,19 @@ struct FolderPageView: View {
                 .afterGutter()
 
                 DocumentSection("Authorization", isExpanded: isExpanded(.authorization)) {
-                    QuietSummary(authorizationSummary(folder.auth))
+                    QuietSummary(AuthEditor.summary(of: folder.auth))
                 } content: {
                     AuthEditor(auth: binding(\.auth, default: AuthConfig()), allowsInherit: true, context: context)
                 }
 
                 DocumentSection("Pre-request script", isExpanded: isExpanded(.preRequestScript)) {
-                    QuietSummary(scriptSummary(folder.preRequestScript))
+                    QuietSummary(RequestText.length(ofScript: folder.preRequestScript))
                 } content: {
                     CodeEditor(text: binding(\.preRequestScript, default: ""), language: .javascript, context: context)
                 }
 
                 DocumentSection("Post-response script", isExpanded: isExpanded(.postResponseScript)) {
-                    QuietSummary(scriptSummary(folder.postResponseScript))
+                    QuietSummary(RequestText.length(ofScript: folder.postResponseScript))
                 } content: {
                     CodeEditor(text: binding(\.postResponseScript, default: ""), language: .javascript, context: context)
                 }

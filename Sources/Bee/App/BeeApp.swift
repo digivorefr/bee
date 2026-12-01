@@ -60,8 +60,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Quits Bee from code, a task included. `terminate` waits for the save below, which runs on the main
     /// queue: called from a task or any block of the main queue, it would hold that queue and wait forever.
-    /// Deferred to the run loop, it holds nothing.
+    /// Deferred to the run loop, it holds nothing. AppKit does not quit while a sheet is attached to a window:
+    /// what was being reviewed or asked goes first, unanswered.
     static func quit() {
+        model?.agents.withdrawQuestions()
+        ShellState.shared.mergingFork = nil
+        ShellState.shared.pendingDelete = nil
+        for window in NSApp.windows {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        }
         NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 

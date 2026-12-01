@@ -26,7 +26,10 @@ final class ScriptRuntime {
     let input: ScriptInput
     let state: ScriptRunState
     let transport: (any HTTPTransport)?
-    let completions = CompletionQueue()
+    /// Where finished exchanges arrive; cancelling the run wakes it.
+    var completions: CompletionQueue { state.completions }
+    /// The longest delay a timer takes, in milliseconds, as in browsers (2³¹ − 1).
+    static let longestTimerDelay: Double = 2_147_483_647
     let context: JSContext
 
     private let sources: [ScriptSource]

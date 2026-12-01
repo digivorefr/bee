@@ -572,17 +572,22 @@ public enum CollectionFile {
             var rescued: [CollectionNode] = []
             for id in order where !kept.contains(id) {
                 let wasThere = base[id] != nil
-                // Deleted in the file, or deleted here: it stays deleted.
-                guard !(wasThere && file[id] == nil), !(wasThere && mine[id] == nil), let node = node(id) else { continue }
+                guard !wasDeleted(id), let node = node(id) else { continue }
                 rescued.append(node)
                 collect([node])
             }
             return rescued
         }
 
+        /// Deleted in the file, or deleted here: it stays deleted, whatever the other side did to it meanwhile
+        /// (changed it, or moved it elsewhere).
+        private func wasDeleted(_ id: UUID) -> Bool {
+            hasBase && base[id] != nil && (file[id] == nil || mine[id] == nil)
+        }
+
         /// The content of a folder (or of the collection). A list only one side changed is that side's; when
         /// both did, it is the file's order without what was removed here, then what was added here. Without
-        /// a base it is the file's order, then what only this Mac holds.
+        /// a base it is the file's order, then what only this Mac holds. What one side deleted is left out.
         func children(file: [CollectionNode]?, base: [CollectionNode]?, mine: [CollectionNode]?) -> [CollectionNode] {
             let order: [UUID]
             switch (file?.map(\.id), mine?.map(\.id)) {
@@ -605,7 +610,7 @@ public enum CollectionFile {
                     order = theirs.filter { !removedHere.contains($0) } + ours.filter { !known.contains($0) }
                 }
             }
-            return order.compactMap(node)
+            return order.filter { !wasDeleted($0) }.compactMap(node)
         }
 
         private func node(_ id: UUID) -> CollectionNode? {

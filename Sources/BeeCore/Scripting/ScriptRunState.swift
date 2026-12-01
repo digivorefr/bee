@@ -33,6 +33,8 @@ final class ScriptRunState: Sendable {
 
     private let storage: Mutex<Storage>
     private let cancelled = Mutex(false)
+    /// Finished `sendRequest` exchanges; kept here so a cancellation can wake the waiting thread.
+    let completions = CompletionQueue()
     private let phase: ScriptPhase
     private let originalRequest: ScriptRequest
 
@@ -51,7 +53,11 @@ final class ScriptRunState: Sendable {
 
     var isCancelled: Bool { cancelled.withLock { $0 } }
 
-    func cancel() { cancelled.withLock { $0 = true } }
+    /// Marks the run cancelled and wakes its thread, which then stops at once instead of at its next timer.
+    func cancel() {
+        cancelled.withLock { $0 = true }
+        completions.wake()
+    }
 
     /// Request rewrites are honoured in the pre-request phase only.
     var allowsRequestChanges: Bool { phase == .preRequest }

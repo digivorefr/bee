@@ -66,7 +66,7 @@ struct HistoryPageView: View {
             Button("Clear history", role: .destructive) { model.clearHistory() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes \(model.history.count == 1 ? "1 entry" : "\(model.history.count) entries"). Your collections are not changed. This cannot be undone.")
+            Text("This removes \(Wording.counted(model.history.count, "entry", "entries")). Your collections are not changed. This cannot be undone.")
         }
     }
 
@@ -148,7 +148,7 @@ private struct HistoryRow: View {
         if let code = entry.statusCode {
             StatusMark(code: code, text: entry.statusText ?? "", size: Theme.Size.caption)
                 .lineLimit(1)
-        } else if entry.errorMessage == TransportError.cancelled.errorDescription {
+        } else if entry.wasCancelled {
             Text("Cancelled")
                 .font(Theme.text())
                 .foregroundStyle(Theme.inkSecondary)

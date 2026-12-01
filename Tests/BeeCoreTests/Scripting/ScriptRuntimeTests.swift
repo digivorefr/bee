@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import BeeCore
 
@@ -248,5 +249,42 @@ import Testing
         let output = await task.value
         #expect(output.failure?.message == "Script cancelled")
         #expect(ContinuousClock.now - started < .seconds(3))
+    }
+
+    @Test func cancellingStopsTheRequestsTheScriptStarted() async {
+        let stopped = Mutex(false)
+        let transport = FakeTransport { _ in
+            do {
+                try await Task.sleep(for: .seconds(30))
+            } catch {
+                stopped.withLock { $0 = true }
+                throw error
+            }
+            return HTTPResponse(statusCode: 200, statusText: "OK", headers: [], body: Data(), duration: 0)
+        }
+        let engine = JSScriptEngine(transport: transport, timeout: 20)
+        let task = Task {
+            await engine.run(ScriptHarness.input([ScriptSource(label: "Slow", code: "await bee.sendRequest('https://e.com')")]))
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        _ = await task.value
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !stopped.withLock({ $0 }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(stopped.withLock { $0 })
+    }
+
+    @Test func aTimerDelayTheScriptForgedDoesNotStopBee() async {
+        // The prelude's own clamp sees 1, then the bridge receives Infinity.
+        let output = await ScriptHarness.run("""
+        let reads = 0;
+        Number = () => ({ valueOf() { reads += 1; return reads < 3 ? 1 : Infinity; } });
+        setTimeout(() => {}, 0);
+        bee.variables.set('done', 'yes');
+        """)
+        #expect(output.failure == nil)
+        #expect(output.scopes.locals["done"] == "yes")
     }
 }

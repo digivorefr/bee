@@ -97,7 +97,7 @@ struct VariablesTable: View {
             return
         }
         guard !model.isVaultLocked else {
-            model.reportProblem("Secrets are locked, so this value cannot be made plain. Unlock them, then try again.")
+            model.fail("Secrets are locked, so this value cannot be made plain. Unlock them, then try again.")
             return
         }
         // Empty, or only `{{placeholders}}`: nothing secret is drawn, so nothing is asked.
