@@ -4,19 +4,25 @@ import SwiftUI
 // A fork is a request being tried: its page has its own ground and says so under the request line.
 
 extension RequestPart {
-    /// The part as the request page names it.
-    var title: String {
+    /// The section of the request page that holds the part; `nil` for the address, which is the request line.
+    var section: RequestSection? {
         switch self {
-        case .address: "Method and URL"
-        case .parameters: "Parameters"
-        case .authorization: "Authorization"
-        case .headers: "Headers"
-        case .body: "Body"
-        case .preRequestScript: "Pre-request script"
-        case .postResponseScript: "Post-response script"
-        case .settings: "Settings"
+        case .address: nil
+        case .parameters: .parameters
+        case .authorization: .authorization
+        case .headers: .headers
+        case .body: .body
+        case .preRequestScript: .preRequestScript
+        case .postResponseScript: .postResponseScript
+        case .settings: .settings
         }
     }
+
+    /// The part as the request page names it.
+    var title: String { section?.title ?? "Method and URL" }
+
+    /// The title as it reads inside a sentence: "Changes method and URL".
+    var phrase: String { section?.phrase ?? "method and URL" }
 }
 
 // MARK: - Banner
@@ -60,7 +66,7 @@ struct ForkBanner: View {
     static func describe(_ differing: [RequestPart]) -> String {
         switch differing.count {
         case 0: "Same as the original for now"
-        case 1: "Changes \(differing[0].title.lowercased(with: Locale(identifier: "en")).replacingOccurrences(of: "url", with: "URL"))"
+        case 1: "Changes \(differing[0].phrase)"
         default: "Changes \(differing.count) parts"
         }
     }

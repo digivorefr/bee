@@ -381,9 +381,7 @@ struct RequestSentSection: View {
     }
 
     private func language(of preview: String) -> CodeLanguage {
-        let contentType = sent.headers.first { $0.name.caseInsensitiveCompare("Content-Type") == .orderedSame }?.value
-        let mimeType = contentType?.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        let language = CodeLanguage(mimeType: mimeType)
+        let language = CodeLanguage(mimeType: sent.headers.mimeType)
         return language == .plain && JSONIndenter.looksLikeJSON(preview) ? .json : language
     }
 }

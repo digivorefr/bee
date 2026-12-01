@@ -159,7 +159,7 @@ extension VariableContext {
 enum TokenStyler {
     /// The names offered after `{{`: the variables in sight, then the dynamic ones.
     static func completionNames(in context: VariableContext?) -> [String] {
-        (context?.names ?? []) + ["$uuid", "$timestamp", "$isoTimestamp", "$randomInt"]
+        (context?.names ?? []) + TemplateEngine.dynamicNames
     }
 
     /// The attributes of plain wire text.

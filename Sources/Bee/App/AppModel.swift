@@ -38,6 +38,9 @@ enum RequestSection: String, CaseIterable, Hashable, Sendable, Identifiable {
         case .settings: "Settings"
         }
     }
+
+    /// The title as it reads inside a sentence: "Changes path variables".
+    var phrase: String { title.prefix(1).lowercased() + title.dropFirst() }
 }
 
 enum ResponseSection: String, CaseIterable, Hashable, Sendable, Identifiable {

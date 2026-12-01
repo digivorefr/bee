@@ -93,9 +93,9 @@ struct RequestLineView: View {
         item.url = parsed.base
         let previous = item.queryParams
         item.queryParams = URLTemplate.merge(parsed: parsed.params, into: previous).map { row in
-            // Typing next to the mask of a secret must not store the mask: secrets are edited in
-            // the Parameters table, where they stay sealed.
-            guard row.isSecret, row.value.contains("•"),
+            // Typing next to the mask of a secret, or into it, must not store any of it: secrets are
+            // edited in the Parameters table, where they stay sealed.
+            guard row.isSecret, row.value.contains(where: URLTemplate.mask.contains),
                   let kept = previous.first(where: { $0.id == row.id }) else { return row }
             var row = row
             row.value = kept.value

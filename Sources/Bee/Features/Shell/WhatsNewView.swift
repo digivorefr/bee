@@ -5,7 +5,7 @@ import SwiftUI
 enum WhatsNew {
     static let windowID = "whats-new"
     static let windowTitle = "What’s New in Bee"
-    static let projectPage = URL(string: "https://github.com/digivorefr/bee")
+    static let projectPage = URL(string: "https://github.com/\(UpdateSource.repository)")
 
     /// The version written in the bundle by the build script; `nil` when Bee runs outside a bundle.
     static let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String

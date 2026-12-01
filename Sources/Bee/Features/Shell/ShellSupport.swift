@@ -575,7 +575,7 @@ enum ShellActions {
         panel.message = "Secret values are not written to the file."
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = fileName(for: name)
+        panel.nameFieldStringValue = CollectionFolder.fileName(for: name)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             guard let content = try data() else { return }
@@ -586,13 +586,5 @@ enum ShellActions {
                 "Bee could not export “\(name)”: \(error.localizedDescription) Choose another location, then try again."
             )
         }
-    }
-
-    private static func fileName(for name: String) -> String {
-        let cleaned = name
-            .components(separatedBy: CharacterSet(charactersIn: "/:\\"))
-            .joined(separator: "-")
-            .trimmingCharacters(in: .whitespaces)
-        return (cleaned.isEmpty ? "Untitled" : cleaned) + ".json"
     }
 }
