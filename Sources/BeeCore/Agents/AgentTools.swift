@@ -1,22 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// What an AI agent may be allowed to do through Bee's MCP relay, from the least to the most.
-public enum AgentAccess: String, Codable, CaseIterable, Sendable, Comparable {
-    /// See the collections and the requests as they are written, without any secret value.
-    case read
-    /// Send a request or a fork that exists, and read what came back, now or the last time, with secrets
-    /// masked.
-    case run
-    /// Suggest a change to a request: it arrives as a fork, which the agent may send when the person
-    /// agrees, and which the person merges or discards.
-    case propose
-
-    public static func < (lhs: AgentAccess, rhs: AgentAccess) -> Bool {
-        allCases.firstIndex(of: lhs).map { left in allCases.firstIndex(of: rhs).map { left < $0 } ?? false } ?? false
-    }
-}
-
 /// The tools Bee offers to an agent. The relay lists them; the application carries them out.
 public enum AgentTool: String, CaseIterable, Sendable {
     case listCollections = "list_collections"
