@@ -64,7 +64,7 @@ final class PendingCalls: @unchecked Sendable {
 }
 
 /// Hands a call to the application and waits for its answer. `nil` when the call was given up first.
-func ask(_ call: AgentCall, at socketPath: String, attach: (Int32) -> Bool) -> AgentReply? {
+func forward(_ call: AgentCall, at socketPath: String, attach: (Int32) -> Bool) -> AgentReply? {
     guard let descriptor = LocalSocket.connect(to: socketPath) else {
         return AgentReply(
             id: call.id, text: "Bee is not running, or agents are not allowed in it. Open Bee, then turn on Settings › Agents.",
@@ -103,7 +103,7 @@ while let line = readLine(strippingNewline: true) {
     case .call(let id, let call):
         calls.start(id)
         Thread.detachNewThread { [calls, socketPath] in
-            let reply = ask(call, at: socketPath) { calls.attach($0, to: id) }
+            let reply = forward(call, at: socketPath) { calls.attach($0, to: id) }
             if !calls.end(id), let reply { calls.write(MCPRelay.answer(to: id, with: reply)) }
         }
     }

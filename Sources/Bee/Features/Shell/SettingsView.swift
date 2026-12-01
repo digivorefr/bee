@@ -102,7 +102,7 @@ struct SettingsView: View {
     private var dataFolderRow: some View {
         PathValueRow("Data folder", path: dataFolderPath) {
             Button("Show in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([model.environment.dataDirectory])
+                NSWorkspace.shared.activateFileViewerSelecting([model.storage.dataDirectory])
             }
         }
     }
@@ -119,7 +119,7 @@ struct SettingsView: View {
     }
 
     private var vaultDescription: String {
-        if model.environment.isEphemeral {
+        if model.storage.isEphemeral {
             return "Temporary. Your data is encrypted with a key kept in its folder, not in your Keychain."
         }
         switch model.vaultState {
@@ -131,7 +131,7 @@ struct SettingsView: View {
     }
 
     private var dataFolderPath: String {
-        (model.environment.dataDirectory.path as NSString).abbreviatingWithTildeInPath
+        (model.storage.dataDirectory.path as NSString).abbreviatingWithTildeInPath
     }
 }
 
