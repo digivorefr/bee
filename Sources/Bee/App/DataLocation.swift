@@ -42,9 +42,8 @@ struct DataLocation {
             return DataLocation(dataDirectory: directory, vault: vault, isEphemeral: true)
         }
         #endif
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        let directory = support.appendingPathComponent("Bee", isDirectory: true)
+        // The folder the relay looks for Bee's socket in.
+        let directory = LocalSocket.standardDataDirectory
         let vault = EncryptedFileVault(
             fileURL: directory.appendingPathComponent("secrets.vault"), keyProvider: KeychainKeyProvider()
         )
