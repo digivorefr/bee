@@ -9,6 +9,14 @@ public enum LocalSocket {
         directory.appendingPathComponent("agent.sock").path
     }
 
+    /// Bee's data folder, `~/Library/Application Support/Bee`: where the application keeps its files and
+    /// listens for the relay.
+    public static var standardDataDirectory: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return support.appendingPathComponent("Bee", isDirectory: true)
+    }
+
     private static func address(_ path: String) -> sockaddr_un? {
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)

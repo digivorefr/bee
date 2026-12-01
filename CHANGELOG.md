@@ -38,6 +38,7 @@ What changed in each version of Bee, newest first. The first version listed is t
 - A request deleted on one side and moved on the other (a collection file and Bee) stays deleted.
 - cURL: an Authorization header wins over `-u`, as in curl; `--json` asks for JSON back; `$'…'` reads as bash reads it. A query API key is written once in a copied command.
 - An import says “1 request”, not “1 requests”.
+- Agents: a change proposed on a fork could set the header or the parameter of an API key that a folder of its original sends.
 
 ## 1.4.0 — 2026-11-30
 

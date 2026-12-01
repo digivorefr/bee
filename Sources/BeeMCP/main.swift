@@ -14,9 +14,7 @@ func resolveSocketPath() -> String {
     #if DEBUG
     if let override = ProcessInfo.processInfo.environment["BEE_AGENT_SOCKET"], !override.isEmpty { return override }
     #endif
-    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-    return LocalSocket.path(inDataDirectory: support.appendingPathComponent("Bee", isDirectory: true))
+    return LocalSocket.path(inDataDirectory: LocalSocket.standardDataDirectory)
 }
 
 /// The calls the application has not answered yet. A call the program gives up on is dropped: its

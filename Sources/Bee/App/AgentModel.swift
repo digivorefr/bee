@@ -29,7 +29,6 @@ final class AgentModel {
 
     struct Activity: Identifiable {
         let id = UUID()
-        let date = Date()
         var program: String
         var tool: String
         var outcome: String
@@ -75,11 +74,7 @@ final class AgentModel {
     /// it replaced does not answer it.
     private static let questionSettling: TimeInterval = 0.8
     private static let questionLifetime: Duration = .seconds(600)
-    private static let forksPerRequest = 10
     private static let proposalsPerMinute = 20
-    private static let addressLimit = 2000
-    private static let headerLimit = 4000
-    private static let proposalLimit = 1024 * 1024
 
     /// The relay shipped in this copy of Bee: the only program the socket answers.
     static var relayPath: String {
@@ -230,10 +225,21 @@ final class AgentModel {
     /// secret it puts where its original does not: a secret is the person's to place in a request. Only what
     /// is sent counts, and a value may hold `{{names}}` itself: every variable the request ends up reading.
     private func addedVariables(in item: RequestItem, since original: RequestItem, collection: Collection) -> (all: [String], secret: [String]) {
-        guard let model else { return ([], []) }
-        let scopes = model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals
+        let scopes = scopes(of: collection)
         let added = AgentReader.variables(in: item, among: scopes).subtracting(AgentReader.variables(in: original, among: scopes))
         return (added.sorted(), AgentReader.secretsOutOfPlace(in: item, original: original, among: scopes))
+    }
+
+    /// Every variable a request of this collection may draw on, in any environment.
+    private func scopes(of collection: Collection) -> [Variable] {
+        guard let model else { return [] }
+        return model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals
+    }
+
+    /// Logs a refused call and says why to the program.
+    private func refusal(_ text: String, to call: AgentCall, from program: String, outcome: String = "Refused") -> AgentReply {
+        log(program, call.tool, outcome)
+        return AgentReply(id: call.id, text: text, isError: true)
     }
 
     private static func named(_ variables: [String]) -> String {
@@ -250,8 +256,7 @@ final class AgentModel {
     /// The values of every variable a request of this collection may read, in any environment, and the host
     /// of each one that is an address: what Bee itself says of a failure or a test can spell one, and is masked.
     private func variableValues(for collection: Collection) -> Redactor {
-        guard let model else { return Redactor(secrets: []) }
-        let values = (model.workspace.environments.flatMap(\.variables) + collection.variables + model.workspace.globals).map(\.value)
+        let values = scopes(of: collection).map(\.value)
         let hosts = values.compactMap { URL(string: $0.trimmingCharacters(in: .whitespaces)) }.flatMap { url -> [String] in
             guard let host = url.host(), !host.isEmpty else { return [] }
             return url.port.map { [host, "\(host):\($0)"] } ?? [host]
@@ -261,18 +266,6 @@ final class AgentModel {
 
     /// The names under which the authorization of a request, of its folders and of its collection puts a
     /// credential on the wire: a header or a parameter of that name is the person's to set.
-    private static func credentialNames(of found: Found) -> (headers: Set<String>, parameters: Set<String>) {
-        var headers: Set<String> = ["authorization", "proxy-authorization", "cookie"]
-        var parameters: Set<String> = []
-        let folders = found.collection.ancestry(of: found.item.id) ?? []
-        for auth in [found.item.auth, found.collection.auth] + folders.map(\.auth) where auth.kind == .apiKey {
-            let name = auth.apiKeyName.trimmingCharacters(in: .whitespaces).lowercased()
-            guard !name.isEmpty else { continue }
-            if auth.apiKeyLocation == .query { parameters.insert(name) } else { headers.insert(name) }
-        }
-        return (headers, parameters)
-    }
-
     private static let lockedReply = "Bee’s data is locked: the person has to unlock it in Bee first."
 
     private func answer(_ call: AgentCall, program: AgentProgram?, connection: UUID) async -> AgentReply {
@@ -280,10 +273,7 @@ final class AgentModel {
         // What a program calls itself, and its path, are shown to the person: each stays one line.
         let call = AgentCall(id: call.id, tool: call.tool, arguments: call.arguments, client: AgentReader.oneLine(call.client, limit: 80))
         let name = AgentReader.oneLine(program.map { AgentProgram.shortName(of: $0.identity) } ?? "An unknown program", limit: 120)
-        func refuse(_ text: String) -> AgentReply {
-            log(name, call.tool, "Refused")
-            return AgentReply(id: call.id, text: text, isError: true)
-        }
+        func refuse(_ text: String) -> AgentReply { refusal(text, to: call, from: name) }
         let turnedOff = "Agents are not allowed in Bee (Settings › Agents)."
         guard let model, model.settings.agentsEnabled else { return refuse(turnedOff) }
         // Locked or still opening, Bee holds nothing to answer with, and the window can ask nothing.
@@ -445,8 +435,7 @@ final class AgentModel {
     /// on when it leaves.
     private func send(_ id: UUID, in named: UUID?, call: AgentCall, program: String, name: String, connection: UUID) async -> AgentReply {
         func refuse(_ text: String, _ outcome: String = "Refused") -> AgentReply {
-            log(name, call.tool, outcome)
-            return AgentReply(id: call.id, text: text, isError: true)
+            refusal(text, to: call, from: name, outcome: outcome)
         }
         guard let model else { return refuse("Bee is quitting.") }
         func sentWith() -> UUID? { named ?? model.workspace.activeEnvironmentID }
@@ -571,20 +560,12 @@ final class AgentModel {
 
     // MARK: Reading a response
 
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
-
     /// The last response Bee got for a request, for a program that asks without sending again. One it was
     /// given already (it sent the request itself, or the person agreed) is read again without a question,
     /// to go on in a long body; any other is the person's to give.
     private func response(of id: UUID, call: AgentCall, program: String, name: String, connection: UUID) async -> AgentReply {
         func refuse(_ text: String, _ outcome: String = "Refused") -> AgentReply {
-            log(name, call.tool, outcome)
-            return AgentReply(id: call.id, text: text, isError: true)
+            refusal(text, to: call, from: name, outcome: outcome)
         }
         var offset = 0
         if case .number(let value)? = call.arguments["offset"], value.isFinite, value > 0 { offset = Int(min(value, 1e12)) }
@@ -602,7 +583,7 @@ final class AgentModel {
             let status = outcome.response.map { "\($0.statusCode) \($0.statusText), \($0.body.count) bytes" } ?? "no response, the request failed"
             let allowed = await ask(
                 title: "Give the response of \(Self.quoted(title)) to this program?",
-                detail: "\(AgentReader.oneLine("\(found.item.method.rawValue) \(URLTemplate.join(base: found.item.url, params: found.item.queryParams)) → \(status)"))\nIt is the last response Bee got for this request, at \(Self.clock.string(from: received)), and this program has not seen it. Nothing is sent again. Asked by \(name), which calls itself “\(call.client)”; it gets the response with secrets masked.",
+                detail: "\(AgentReader.oneLine("\(found.item.method.rawValue) \(URLTemplate.join(base: found.item.url, params: found.item.queryParams)) → \(status)"))\nIt is the last response Bee got for this request, at \(ResponseFormat.clock(received)), and this program has not seen it. Nothing is sent again. Asked by \(name), which calls itself “\(call.client)”; it gets the response with secrets masked.",
                 content: nil, offersUntilQuit: false, program: program, connection: connection
             )
             guard let allowed, !withdrawn.contains(connection) else {
@@ -625,7 +606,7 @@ final class AgentModel {
         let current = Redactor(secrets: model.workspace.secretValues())
         let values = variableValues(for: found.collection)
         let environmentName = session.sentEnvironmentName
-        let clock = Self.clock.string(from: received)
+        let clock = ResponseFormat.clock(received)
         let text = await Task.detached {
             let masked = AppModel.masking(AppModel.masking(outcome.response, with: outcome.redactor), with: current)
             let sent = AppModel.Sent(outcome: outcome, masked: masked, receivedAt: received, environmentName: environmentName)
@@ -639,10 +620,7 @@ final class AgentModel {
     /// A proposal is a fork: nothing in the collection changes until the person merges it. On a fork an
     /// agent suggested, it revises that fork; on the person's own, it starts another one from it.
     private func propose(on found: Found, call: AgentCall, program: String, identity: String) -> AgentReply {
-        func refuse(_ text: String) -> AgentReply {
-            log(program, call.tool, "Refused")
-            return AgentReply(id: call.id, text: text, isError: true)
-        }
+        func refuse(_ text: String) -> AgentReply { refusal(text, to: call, from: program) }
         guard let model else { return refuse("Bee is quitting.") }
         let now = Date()
         let recent = (proposals[identity] ?? []).filter { now.timeIntervalSince($0) < 60 }
@@ -650,85 +628,13 @@ final class AgentModel {
         proposals[identity] = recent + [now]
         let original = found.original ?? found.item
         let revised = found.fork.flatMap { $0.proposedBy == nil ? nil : $0 }
-        // Forks are the person's to review one by one: an agent does not pile them up.
-        guard revised != nil || model.workspace.forks(of: original.id).count < Self.forksPerRequest else {
-            return refuse("This request already has \(Self.forksPerRequest) forks. Revise one you proposed (propose_change with its identifier), or the person has to merge or discard some first.")
-        }
-        let headers = call.arguments["headers"]?.object ?? [:]
-        let removed = (call.arguments["remove_headers"]?.array ?? []).compactMap(\.string)
-        let size = (call.arguments["url"]?.string?.utf8.count ?? 0) + (call.arguments["body"]?.string?.utf8.count ?? 0)
-            + headers.reduce(0) { $0 + $1.key.utf8.count + ($1.value.string?.utf8.count ?? 0) }
-        guard size <= Self.proposalLimit, headers.count <= 100, removed.count <= 100 else { return refuse("The proposal is too large for Bee.") }
-        // The person reads an address and a header on one line when asked to send them: neither holds a
-        // line break or a character that hides, and neither is longer than can be read.
-        func plain(_ text: String?, upTo limit: Int) -> Bool {
-            guard let text else { return true }
-            return text.count <= limit && AgentReader.oneLine(text, limit: limit) == text
-        }
-        guard plain(call.arguments["url"]?.string, upTo: Self.addressLimit), plain(call.arguments["method"]?.string, upTo: 20),
-              headers.allSatisfy({ plain($0.key, upTo: 200) && plain($0.value.string, upTo: Self.headerLimit) })
-        else {
-            return refuse("An address, a method and a header hold no line break, no tab and no hidden character, and stay short: \(Self.addressLimit) characters for an address, \(Self.headerLimit) for a header.")
-        }
-        let credentials = Self.credentialNames(of: found)
-
-        var changed = found.item
-        if let method = call.arguments["method"]?.string {
-            guard let known = HTTPMethod(rawValue: method.uppercased()) else { return refuse("Bee does not send the method \(method).") }
-            changed.method = known
-        }
-        if let url = call.arguments["url"]?.string {
-            let parts = URLTemplate.split(url)
-            changed.url = parts.base
-            changed.queryParams = URLTemplate.merge(parsed: parts.params, into: found.item.queryParams)
-            changed.pathVariables = PathVariables.storedRows(for: parts.base, from: found.item.pathVariables)
-            for row in changed.queryParams where !found.item.queryParams.contains(where: { $0.id == row.id && $0.key == row.key && $0.value == row.value }) {
-                // A parameter that holds a secret is the person's: an agent writes it as it is listed, or
-                // leaves it out. So is the one the authorization sets.
-                guard !row.isSecret else {
-                    return refuse("The parameter \(row.key) holds a secret: only the person can change it. Write it as it is listed, or leave it out.")
-                }
-                guard !credentials.parameters.contains(row.key.trimmingCharacters(in: .whitespaces).lowercased()) else {
-                    return refuse("The parameter \(row.key) is the one the authorization sets: only the person can set it.")
-                }
-            }
-        }
-        // A request carries the person's secrets to its host: where it is sent is theirs to change, in
-        // the proposal as in a fork of theirs it starts from.
-        guard AgentReader.origin(of: changed.url) == AgentReader.origin(of: original.url) else {
-            return refuse("Only the person can change where a request is sent (its scheme, host and port). Propose the rest.")
-        }
-        if let body = call.arguments["body"]?.string {
-            changed.body.mode = .raw
-            changed.body.raw = body
-        }
-        for (name, value) in headers {
-            guard let text = value.string else { continue }
-            // The header the authorization writes, or a cookie: a header of that name would take its place.
-            guard !credentials.headers.contains(name.trimmingCharacters(in: .whitespaces).lowercased()) else {
-                return refuse("The header \(name) carries the authorization: only the person can set it.")
-            }
-            if let index = changed.headers.firstIndex(where: { $0.key.caseInsensitiveCompare(name) == .orderedSame }) {
-                // A header that holds a secret is the person's to change.
-                guard !changed.headers[index].isSecret else {
-                    return refuse("The header \(name) holds a secret: only the person can change it.")
-                }
-                changed.headers[index].value = text
-                changed.headers[index].isEnabled = true
-            } else {
-                changed.headers.append(KeyValue(key: name, value: text))
-            }
-        }
-        // Turned off, not deleted: a merge then says so, and the value stays where the person put it.
-        for name in removed {
-            for index in changed.headers.indices where changed.headers[index].key.caseInsensitiveCompare(name) == .orderedSame {
-                changed.headers[index].isEnabled = false
-            }
-        }
-        // A secret is the person's to place: a proposal does not point a request at one it does not use.
-        let secret = addedVariables(in: changed, since: original, collection: found.collection).secret
-        guard secret.isEmpty else {
-            return refuse("This request does not use \(Self.named(secret)), which is secret: only the person can put a secret in a request.")
+        let changed: RequestItem
+        switch AgentProposal.apply(
+            call.arguments, to: found.item, original: original, in: found.collection, among: scopes(of: found.collection),
+            forkCount: model.workspace.forks(of: original.id).count, revises: revised != nil
+        ) {
+        case .success(let item): changed = item
+        case .failure(let refusal): return refuse(refusal.description)
         }
         let label = (call.arguments["name"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let title = "\(call.client): \(label.isEmpty ? "proposal" : AgentReader.oneLine(String(label.prefix(60)), limit: 60))"
