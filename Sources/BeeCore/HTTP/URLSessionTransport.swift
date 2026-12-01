@@ -39,7 +39,7 @@ public final class URLSessionTransport: HTTPTransport {
     }
 
     /// Forgets every cookie received so far.
-    public func clearCookies() {
+    func clearCookies() {
         guard let cookieStorage else { return }
         for cookie in cookieStorage.cookies ?? [] { cookieStorage.deleteCookie(cookie) }
     }

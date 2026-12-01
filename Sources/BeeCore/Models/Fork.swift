@@ -222,7 +222,7 @@ public struct ForkComparison: Hashable, Sendable {
     }
 
     /// The parts both sides changed, in wire order.
-    public var conflicts: [RequestPart] { RequestPart.allCases.filter { state(of: $0) == .changedInBoth } }
+    var conflicts: [RequestPart] { RequestPart.allCases.filter { state(of: $0) == .changedInBoth } }
 }
 
 // MARK: - Forks in the workspace

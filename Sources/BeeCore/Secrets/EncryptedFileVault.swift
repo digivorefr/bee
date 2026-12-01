@@ -37,7 +37,7 @@ public final class EncryptedFileVault: SecretVault {
     }
 
     /// True while the key and the decrypted values are held in memory.
-    public var isUnlocked: Bool {
+    var isUnlocked: Bool {
         state.withLock { $0.key != nil }
     }
 
@@ -45,14 +45,14 @@ public final class EncryptedFileVault: SecretVault {
     ///
     /// Without a vault file a missing key is generated and stored. With a vault file a missing key is
     /// `VaultError.keyMissing`: a new key would make the stored secrets unrecoverable.
-    public func unlock() throws {
+    func unlock() throws {
         try state.withLock { state in
             _ = try unlockedKey(&state)
         }
     }
 
     /// Forgets the key and every decrypted value. The next access unlocks again.
-    public func lock() {
+    func lock() {
         state.withLock { $0 = State() }
     }
 
@@ -227,51 +227,6 @@ public final class EncryptedFileVault: SecretVault {
             secrets[id] = value
         }
         return secrets
-    }
-}
-
-// MARK: - In-memory vault
-
-/// A vault that keeps values in memory only. For tests and previews. Files are sealed for real, with a key
-/// every in-memory vault of the process shares: what one seals, another opens.
-public final class InMemoryVault: SecretVault {
-    private static let processKey = SymmetricKey(size: .bits256)
-
-    private let storage: Mutex<[UUID: String]>
-
-    public init(secrets: [UUID: String] = [:]) {
-        storage = Mutex(secrets.filter { !$0.value.isEmpty })
-    }
-
-    public func seal(_ plaintext: Data, context: String) throws -> Data {
-        try SealedDocument.seal(plaintext, with: Self.processKey, context: context)
-    }
-
-    public func open(_ sealed: Data, context: String) throws -> Data {
-        try SealedDocument.open(sealed, with: Self.processKey, context: context)
-    }
-
-    public func secret(for id: UUID) throws -> String? {
-        storage.withLock { $0[id] }
-    }
-
-    public func setSecret(_ value: String?, for id: UUID) throws {
-        storage.withLock { secrets in
-            if let value, !value.isEmpty {
-                secrets[id] = value
-            } else {
-                secrets[id] = nil
-            }
-        }
-    }
-
-    public func replaceAll(_ secrets: [UUID: String]) throws {
-        let kept = secrets.filter { !$0.value.isEmpty }
-        storage.withLock { $0 = kept }
-    }
-
-    public func allSecrets() throws -> [UUID: String] {
-        storage.withLock { $0 }
     }
 }
 

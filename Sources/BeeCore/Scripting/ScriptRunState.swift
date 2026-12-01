@@ -73,14 +73,20 @@ final class ScriptRunState: Sendable {
 
     // MARK: Variables
 
+    /// Where a persistent scope keeps its variables; `nil` for the run's own locals, a dictionary.
+    private static func variables(of scope: Scope) -> WritableKeyPath<ScriptScopes, [ScriptVariable]>? {
+        switch scope {
+        case .locals: nil
+        case .environment: \.environment
+        case .collection: \.collection
+        case .globals: \.globals
+        }
+    }
+
     func value(of scope: Scope, name: String) -> String? {
         storage.withLock { storage in
-            switch scope {
-            case .locals: storage.scopes.locals[name]
-            case .environment: storage.scopes.environment.last { $0.name == name }?.value
-            case .collection: storage.scopes.collection.last { $0.name == name }?.value
-            case .globals: storage.scopes.globals.last { $0.name == name }?.value
-            }
+            guard let path = Self.variables(of: scope) else { return storage.scopes.locals[name] }
+            return storage.scopes[keyPath: path].last { $0.name == name }?.value
         }
     }
 
@@ -88,49 +94,41 @@ final class ScriptRunState: Sendable {
     /// an existing secret is never downgraded and a new variable falls back to the name heuristic.
     func set(_ scope: Scope, name: String, value: String, secret: Bool?) {
         storage.withLock { storage in
-            switch scope {
-            case .locals: storage.scopes.locals[name] = value
-            case .environment:
-                if Self.upsert(&storage.scopes.environment, name, value, secret) { storage.secretValuesWritten.append(value) }
-            case .collection:
-                if Self.upsert(&storage.scopes.collection, name, value, secret) { storage.secretValuesWritten.append(value) }
-            case .globals:
-                if Self.upsert(&storage.scopes.globals, name, value, secret) { storage.secretValuesWritten.append(value) }
+            guard let path = Self.variables(of: scope) else {
+                storage.scopes.locals[name] = value
+                return
             }
+            if Self.upsert(&storage.scopes[keyPath: path], name, value, secret) { storage.secretValuesWritten.append(value) }
         }
     }
 
     func unset(_ scope: Scope, name: String) {
         storage.withLock { storage in
-            switch scope {
-            case .locals: storage.scopes.locals[name] = nil
-            case .environment: storage.scopes.environment.removeAll { $0.name == name }
-            case .collection: storage.scopes.collection.removeAll { $0.name == name }
-            case .globals: storage.scopes.globals.removeAll { $0.name == name }
+            guard let path = Self.variables(of: scope) else {
+                storage.scopes.locals[name] = nil
+                return
             }
+            storage.scopes[keyPath: path].removeAll { $0.name == name }
         }
     }
 
     func clear(_ scope: Scope) {
         storage.withLock { storage in
-            switch scope {
-            case .locals: storage.scopes.locals = [:]
-            case .environment: storage.scopes.environment = []
-            case .collection: storage.scopes.collection = []
-            case .globals: storage.scopes.globals = []
+            guard let path = Self.variables(of: scope) else {
+                storage.scopes.locals = [:]
+                return
             }
+            storage.scopes[keyPath: path] = []
         }
     }
 
     /// `[name, value]` pairs in storage order (sorted by name for the unordered locals).
     func entries(of scope: Scope) -> [[String]] {
         storage.withLock { storage in
-            switch scope {
-            case .locals: storage.scopes.locals.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
-            case .environment: storage.scopes.environment.map { [$0.name, $0.value] }
-            case .collection: storage.scopes.collection.map { [$0.name, $0.value] }
-            case .globals: storage.scopes.globals.map { [$0.name, $0.value] }
+            guard let path = Self.variables(of: scope) else {
+                return storage.scopes.locals.sorted { $0.key < $1.key }.map { [$0.key, $0.value] }
             }
+            return storage.scopes[keyPath: path].map { [$0.name, $0.value] }
         }
     }
 

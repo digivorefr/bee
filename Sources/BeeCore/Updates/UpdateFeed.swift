@@ -93,7 +93,7 @@ public enum UpdateFeed {
 
         // The archive is named after the tag as written (`v1.2.0` gives `Bee-1.2.0.zip`).
         let tag = answer.tagName.trimmingCharacters(in: .whitespaces)
-        let archiveName = "\(product)-\(tag.first == "v" || tag.first == "V" ? String(tag.dropFirst()) : tag).zip"
+        let archiveName = "\(product)-\(SemanticVersion.withoutPrefix(tag)).zip"
         let page = answer.htmlURL.flatMap(URL.init(string:)).flatMap { belongs($0) ? $0 : nil }
             ?? gitHubDownloadPage(repository: repository)
         guard let page else { throw .unreadable }

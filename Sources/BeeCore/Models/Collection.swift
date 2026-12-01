@@ -150,14 +150,35 @@ public extension Collection {
     var nodeIDs: Set<UUID> { items.allIDs }
 
     func node(id: UUID) -> CollectionNode? {
-        func search(_ nodes: [CollectionNode]) -> CollectionNode? {
+        location(of: id).map { ($0.folders.last?.items ?? items)[$0.index] }
+    }
+
+    /// The folders that hold the node, outermost first, and its index among what the innermost one (or the
+    /// collection) holds. `nil` when the collection has no such node.
+    private func location(of id: UUID) -> (folders: [Folder], index: Int)? {
+        func search(_ nodes: [CollectionNode], path: [Folder]) -> (folders: [Folder], index: Int)? {
+            if let index = nodes.firstIndex(where: { $0.id == id }) { return (path, index) }
             for node in nodes {
-                if node.id == id { return node }
-                if case .folder(let folder) = node, let found = search(folder.items) { return found }
+                if case .folder(let folder) = node, let found = search(folder.items, path: path + [folder]) { return found }
             }
             return nil
         }
-        return search(items)
+        return search(items, path: [])
+    }
+
+    /// Runs `body` on the list that holds the node `id` (what the collection or one of its folders holds)
+    /// with the node's index in it, and puts the list back. `nil` when the collection has no such node.
+    private mutating func editList<Result>(holding id: UUID, _ body: (inout [CollectionNode], Int) -> Result) -> Result? {
+        func edit(_ nodes: inout [CollectionNode]) -> Result? {
+            if let index = nodes.firstIndex(where: { $0.id == id }) { return body(&nodes, index) }
+            for index in nodes.indices {
+                guard case .folder(var folder) = nodes[index], let result = edit(&folder.items) else { continue }
+                nodes[index] = .folder(folder)
+                return result
+            }
+            return nil
+        }
+        return edit(&items)
     }
 
     func request(id: UUID) -> RequestItem? {
@@ -173,14 +194,7 @@ public extension Collection {
     /// Where a request or a folder stands: the folder that holds it (`nil` for the collection itself) and
     /// its index among what that holds. `nil` when the collection has no such node.
     func place(of id: UUID) -> (folderID: UUID?, index: Int)? {
-        func search(_ nodes: [CollectionNode], in folderID: UUID?) -> (folderID: UUID?, index: Int)? {
-            for (index, node) in nodes.enumerated() {
-                if node.id == id { return (folderID, index) }
-                if case .folder(let folder) = node, let found = search(folder.items, in: folder.id) { return found }
-            }
-            return nil
-        }
-        return search(items, in: nil)
+        location(of: id).map { ($0.folders.last?.id, $0.index) }
     }
 
     /// What holds a request or a folder, itself included: what the collection or its folder holds. `nil`
@@ -220,35 +234,13 @@ public extension Collection {
 
     /// The folders that contain the node, outermost first. `nil` when the node is not in the collection.
     func ancestry(of id: UUID) -> [Folder]? {
-        func search(_ nodes: [CollectionNode], path: [Folder]) -> [Folder]? {
-            for node in nodes {
-                if node.id == id { return path }
-                if case .folder(let folder) = node, let found = search(folder.items, path: path + [folder]) {
-                    return found
-                }
-            }
-            return nil
-        }
-        return search(items, path: [])
+        location(of: id)?.folders
     }
 
     /// Replaces the node that has the same id as `node`. Returns false when it is not in the collection.
     @discardableResult
     mutating func replace(_ node: CollectionNode) -> Bool {
-        func rewrite(_ nodes: inout [CollectionNode]) -> Bool {
-            for index in nodes.indices {
-                if nodes[index].id == node.id {
-                    nodes[index] = node
-                    return true
-                }
-                if case .folder(var folder) = nodes[index], rewrite(&folder.items) {
-                    nodes[index] = .folder(folder)
-                    return true
-                }
-            }
-            return false
-        }
-        return rewrite(&items)
+        editList(holding: node.id) { nodes, index in nodes[index] = node } != nil
     }
 
     @discardableResult
@@ -257,21 +249,13 @@ public extension Collection {
     /// The collection with `request` standing where the request `originID` is: a fork is read and sent
     /// from the place of its original. `nil` when the collection has no such request.
     func placing(_ request: RequestItem, at originID: UUID) -> Collection? {
-        func rewrite(_ nodes: inout [CollectionNode]) -> Bool {
-            for index in nodes.indices {
-                if case .request(let found) = nodes[index], found.id == originID {
-                    nodes[index] = .request(request)
-                    return true
-                }
-                if case .folder(var folder) = nodes[index], rewrite(&folder.items) {
-                    nodes[index] = .folder(folder)
-                    return true
-                }
-            }
-            return false
-        }
         var placed = self
-        return rewrite(&placed.items) ? placed : nil
+        let found = placed.editList(holding: originID) { nodes, index in
+            guard case .request = nodes[index] else { return false }
+            nodes[index] = .request(request)
+            return true
+        }
+        return found == true ? placed : nil
     }
 
     @discardableResult
@@ -280,19 +264,7 @@ public extension Collection {
     /// Removes and returns the node with the given id.
     @discardableResult
     mutating func remove(id: UUID) -> CollectionNode? {
-        func extract(_ nodes: inout [CollectionNode]) -> CollectionNode? {
-            if let index = nodes.firstIndex(where: { $0.id == id }) {
-                return nodes.remove(at: index)
-            }
-            for index in nodes.indices {
-                if case .folder(var folder) = nodes[index], let removed = extract(&folder.items) {
-                    nodes[index] = .folder(folder)
-                    return removed
-                }
-            }
-            return nil
-        }
-        return extract(&items)
+        editList(holding: id) { nodes, index in nodes.remove(at: index) }
     }
 
     /// Inserts a node in a folder (`nil` = the collection root) at `index` (`nil` = at the end).
@@ -307,22 +279,13 @@ public extension Collection {
             place(&items)
             return true
         }
-        func descend(_ nodes: inout [CollectionNode]) -> Bool {
-            for nodeIndex in nodes.indices {
-                guard case .folder(var folder) = nodes[nodeIndex] else { continue }
-                if folder.id == folderID {
-                    place(&folder.items)
-                    nodes[nodeIndex] = .folder(folder)
-                    return true
-                }
-                if descend(&folder.items) {
-                    nodes[nodeIndex] = .folder(folder)
-                    return true
-                }
-            }
-            return false
+        let inserted = editList(holding: folderID) { nodes, folderIndex in
+            guard case .folder(var folder) = nodes[folderIndex] else { return false }
+            place(&folder.items)
+            nodes[folderIndex] = .folder(folder)
+            return true
         }
-        return descend(&items)
+        return inserted == true
     }
 }
 

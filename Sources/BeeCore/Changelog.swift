@@ -27,7 +27,7 @@ public struct Changelog: Hashable, Sendable {
     public var releases: [Release]
 
     /// The version the application is built as: the first one listed.
-    public var currentVersion: String? { releases.first?.version }
+    var currentVersion: String? { releases.first?.version }
 
     public init(markdown: String) {
         var releases: [Release] = []

@@ -168,7 +168,10 @@ public actor CollectionFolder {
                 // Left as it is, and said once: the person may be in the middle of editing it. What Bee knew
                 // of the file stays, to tell what changed once it can be read again.
                 unreadable[name] = data
-                warnings.append("“\(name)” in the collections folder cannot be read as a collection. Bee leaves it as it is.")
+                warnings.append(
+                    "“\(name)” in the collections folder cannot be read as a collection, so Bee leaves it as it is. "
+                        + "Fix the file (a merge may have left its markers in it) and Bee takes it in again."
+                )
                 continue
             }
 
@@ -312,8 +315,8 @@ public actor CollectionFolder {
     private func remember(_ data: Data, as name: String) {
         guard known[name] != data else { return }
         known[name] = data
-        try? FileManager.default.createDirectory(at: knownDirectory, withIntermediateDirectories: true)
-        try? data.write(to: knownDirectory.appendingPathComponent(name), options: .atomic)
+        // Bee's own state, in its data folder: written as its other files are, readable by this user only.
+        try? SecureFile.write(data, to: knownDirectory.appendingPathComponent(name))
     }
 
     private func forget(_ name: String) {
@@ -339,8 +342,7 @@ public actor CollectionFolder {
         for id in keepsName where names[id] != nil { stored[Self.keepsNamePrefix + id.uuidString] = "1" }
         stored[Self.folderKey] = folder.standardizedFileURL.path
         guard let data = try? StorageCoding.encoder().encode(stored) else { return }
-        try? FileManager.default.createDirectory(at: stateFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: stateFile, options: .atomic)
+        try? SecureFile.write(data, to: stateFile)
     }
 
     private static let keepsNamePrefix = "keeps-name:"

@@ -7,8 +7,7 @@ public struct SemanticVersion: Hashable, Comparable, Sendable, CustomStringConve
 
     /// `nil` unless the text is one to four non-negative numbers separated by dots, with an optional leading `v`.
     public init?(_ text: String) {
-        var text = Substring(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        if text.first == "v" || text.first == "V" { text = text.dropFirst() }
+        let text = Self.withoutPrefix(text.trimmingCharacters(in: .whitespacesAndNewlines))
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
         guard (1...4).contains(parts.count) else { return nil }
         var numbers: [Int] = []
@@ -22,6 +21,11 @@ public struct SemanticVersion: Hashable, Comparable, Sendable, CustomStringConve
     }
 
     public var description: String { components.map(String.init).joined(separator: ".") }
+
+    /// A tag without the `v` that may precede its number (`v1.4.1` gives `1.4.1`).
+    static func withoutPrefix(_ tag: String) -> Substring {
+        tag.first == "v" || tag.first == "V" ? tag.dropFirst() : Substring(tag)
+    }
 
     /// The numbers without trailing zeros: `1.2` and `1.2.0` are the same version.
     private var significant: ArraySlice<Int> {

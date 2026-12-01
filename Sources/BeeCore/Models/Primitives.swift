@@ -247,18 +247,18 @@ public struct Variable: Identifiable, Hashable, Sendable, Codable, SecretRow {
 
 public enum CredentialHeuristics {
     private static let sensitiveFragments = [
-        "token", "secret", "password", "passwd", "pwd", "apikey", "api_key", "api-key",
-        "authorization", "auth", "credential", "cookie", "session", "private", "signature", "bearer",
+        "token", "secret", "password", "passwd", "pwd", "apikey", "api_key", "api-key", "accesskey",
+        "authorization", "oauth", "credential", "cookie", "session", "private", "signature", "bearer",
     ]
 
-    /// Short credential words, matched as whole words only ("sid" must not match "side").
-    private static let sensitiveWords: Set<String> = ["jwt", "pass", "sig", "otp", "sid", "csrf", "xsrf", "pin", "key"]
+    /// Short credential words, matched as whole words only ("sid" must not match "side", "key" must not
+    /// match "monkey", "auth" must not match "author").
+    private static let sensitiveWords: Set<String> = ["jwt", "pass", "sig", "otp", "sid", "csrf", "xsrf", "pin", "key", "auth"]
 
     /// True when a variable or header name looks like it holds a credential.
     /// Used to default new values to secret; the person can always override.
     public static func looksSensitive(name: String) -> Bool {
         let lowered = name.lowercased()
-        if lowered.hasSuffix("key") || lowered.hasSuffix("_key") { return true }
         if sensitiveFragments.contains(where: { lowered.contains($0) }) { return true }
         return words(in: name).contains { sensitiveWords.contains($0) }
     }

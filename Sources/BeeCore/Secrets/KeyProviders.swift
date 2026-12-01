@@ -74,26 +74,3 @@ public struct KeychainKeyProvider: VaultKeyProvider {
         }
     }
 }
-
-// MARK: - In memory
-
-/// Keeps the vault key in memory only. For tests and previews.
-public final class InMemoryKeyProvider: VaultKeyProvider {
-    private let storage: Mutex<Data?>
-
-    public init(key: Data? = nil) {
-        storage = Mutex(key)
-    }
-
-    public func loadKey() throws -> Data? {
-        storage.withLock { $0 }
-    }
-
-    public func storeKey(_ key: Data) throws {
-        storage.withLock { $0 = key }
-    }
-
-    public func deleteKey() throws {
-        storage.withLock { $0 = nil }
-    }
-}

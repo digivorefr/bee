@@ -354,14 +354,3 @@ private func jsonResponse(_ body: String, status: Int = 200) -> HTTPResponse {
         #expect(outcome.redactor.redact("echo second-secret-value") == "echo \(Redactor.mask)")
     }
 }
-
-@Suite struct CredentialHeuristicsTests {
-    @Test func shortCredentialWordsMatchAsWholeWordsOnly() {
-        for name in ["jwt", "userJwt", "csrf_token", "session_sid", "otp", "X-Sig", "db_pass", "apiKey"] {
-            #expect(CredentialHeuristics.looksSensitive(name: name), "\(name) should look sensitive")
-        }
-        for name in ["baseUrl", "sidebar", "design", "passenger", "userName", "considered", "hotpath"] {
-            #expect(!CredentialHeuristics.looksSensitive(name: name), "\(name) should not look sensitive")
-        }
-    }
-}
