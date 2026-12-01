@@ -2,7 +2,8 @@ import AppKit
 import BeeCore
 import SwiftUI
 
-/// The settings window: how requests are sent, the layout, the history and the secrets.
+/// The settings window: how requests are sent, the layout, the history, the collections folder, the agents,
+/// the updates and the secrets. Locked, only the secrets: what else would show is the defaults.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 

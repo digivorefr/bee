@@ -3,8 +3,9 @@ import BeeCore
 import Observation
 import SwiftUI
 
-/// What the window remembers while the application runs: which tree rows are open, the row being
-/// renamed, and the deletion waiting for confirmation.
+/// What the window remembers while the application runs: which tree rows are open, the row being renamed
+/// (and the click monitor that starts and ends a rename), the deletion waiting for confirmation, the fork whose
+/// merge is being reviewed, and the row being dragged with where it would land.
 @Observable
 final class ShellState {
     static let shared = ShellState()

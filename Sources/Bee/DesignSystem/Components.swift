@@ -3,8 +3,10 @@ import BeeCore
 import SwiftUI
 
 // Shared components of the design system. Their signatures are the contract every feature codes
-// against. The text components live beside this file: TemplateField and TokenText (TemplateField.swift),
-// CodeEditor and CodeViewer (CodeViews.swift), SecretValueField (SecretValueField.swift).
+// against. Beside this file: the text components, TemplateField and TokenText (TemplateField.swift),
+// CodeEditor and CodeViewer (CodeViews.swift), SecretValueField (SecretValueField.swift); the rows of
+// name/value tables (TableRow.swift); the caption and headline styles (Typography.swift); bindings to an
+// element of a list or a member of a set (Bindings.swift).
 
 // MARK: - Code languages
 

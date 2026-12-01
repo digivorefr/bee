@@ -31,13 +31,16 @@ import SwiftUI
 ///     order:collections|environments,manual|az|za   sidebarorder (logs both lists as shown)
 ///     dropcollection:<name>><target name>   dropenvironment:<name>><target name> (as a drop does)
 ///     movecollection:<name>,up|down   moveenvironment:<name>,up|down (as the menu does)
-///     dragbegin|draghover|dragdrop:collections|environments|nodes,<name>|end   dragcancel
+///     dragbegin|dragdrop:collections|environments|nodes,<name>|end   draghover:collections|environments,<name>|end
+///     dragcancel (a drag in flight, as the sidebar's rows see it; a request or folder hovers with nodehover)
 ///     nodehover:<row name>,<fraction of its height> (a request or folder dragged over that row)
 ///     movenode:<name>,up|down (as the menu does)   tree:<collection name> (logs what it holds, in order)
 ///     requestorder:<collection name>,manual|az|za   shown:<collection name> (logs its rows as shown)
-///     (a drag in flight, as the sidebar's rows see it)
 ///
 /// `BEE_UPDATE_FEED=<url>` and `BEE_UPDATE_PUBLIC_KEY=<base64>` point the updater at a local feed.
+/// `BEE_AGENT_SOCKET=<path>` puts the agents' socket there instead of the data folder; give the relay
+/// (`bee-mcp`) the same variable. `BEE_AGENT_AUTOALLOW=1` answers every question of an agent with Allow,
+/// once, without showing it.
 ///
 /// Clicks and shortcuts reach SwiftUI controls only when the app is frontmost: start it with
 /// `open -n dist/Bee.app --env BEE_SCENARIO=… --env BEE_HARNESS_LOG=<file>`.
