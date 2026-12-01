@@ -59,10 +59,6 @@ final class AppModel {
     private static let updateCheckInterval: TimeInterval = 20 * 60 * 60
     private static let revealGracePeriod: TimeInterval = 30
 
-    /// Read by AgentModel until it reads `storage`.
-    @available(*, deprecated, renamed: "storage")
-    var environment: DataLocation { storage }
-
     init(storage: DataLocation = .resolve()) {
         self.storage = storage
         updates = UpdateModel(restartsAfterInstall: !storage.isEphemeral)

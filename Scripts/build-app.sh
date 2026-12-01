@@ -40,7 +40,7 @@ RELAY="$(dirname "$BINARY")/bee-mcp"
 [ -x "$RELAY" ] || { echo "Build failed: $RELAY not found" >&2; exit 1; }
 cp "$RELAY" "$APP/Contents/MacOS/bee-mcp"
 [ -f "$ROOT/Resources/Bee.icns" ] && cp "$ROOT/Resources/Bee.icns" "$APP/Contents/Resources/Bee.icns"
-# Shown in the application under Help > What's New in Bee.
+# Shown in the application under Help > What’s new in Bee.
 cp "$ROOT/CHANGELOG.md" "$APP/Contents/Resources/CHANGELOG.md"
 # The public half of the key releases are signed with: what lets Bee install an update by itself.
 if [ -f "$ROOT/Resources/update-key.txt" ]; then

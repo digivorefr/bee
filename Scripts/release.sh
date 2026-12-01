@@ -64,7 +64,7 @@ rm -rf "$CHECK" "$STAGE"
 
 SUM="$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)"
 
-# Signed with the release key, the archive can be installed by Bee itself (Check for Updates).
+# Signed with the release key, the archive can be installed by Bee itself (Check for updates).
 # The Keychain asks before the key is used.
 ASSETS=("$ZIP")
 rm -f "$ZIP.sig"

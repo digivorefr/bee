@@ -31,7 +31,7 @@ The app is written to `dist/Bee.app` (ad-hoc signed). Tests: `swift test`.
 | `Sources/BeeMCP` | `bee-mcp`, the relay AI agents start (MCP on stdio) |
 | `Tests/BeeCoreTests` | Swift Testing suites for the core |
 | `design/language.md` | The design language every screen follows |
-| `CHANGELOG.md` | What changed in each version; its first entry is the version of the build, and Bee shows it under Help › What's New in Bee |
+| `CHANGELOG.md` | What changed in each version; its first entry is the version of the build, and Bee shows it under Help › What’s new in Bee |
 | `Scripts/` | `build-app.sh` (bundle), `release.sh` (download archive and GitHub release), `update-key.swift` (release signing key), `version.sh`, `make-icon.swift` (icon) |
 
 ## Where data lives
@@ -104,7 +104,7 @@ claude mcp add bee -- "/Applications/Bee.app/Contents/MacOS/bee-mcp"
 
 ## Updates
 
-- Once a day, and on Bee › Check for Updates…, Bee asks GitHub for the latest release of this repository (`api.github.com/repos/digivorefr/bee/releases/latest`). The request carries Bee's version and nothing else. Settings › Updates turns the daily question off.
+- Once a day, and on Bee › Check for updates…, Bee asks GitHub for the latest release of this repository (`api.github.com/repos/digivorefr/bee/releases/latest`). The request carries Bee's version and nothing else. Settings › Updates turns the daily question off.
 - A newer release is announced with its notes. Bee installs it by itself only when the release holds `Bee-<version>.zip` and its signature `Bee-<version>.zip.sig`, and that signature is valid for the public key shipped in the application (`Resources/update-key.txt`, Ed25519). The archive is checked before it is unpacked: the update is not quarantined by macOS, so this signature is what stands between a published file and code running on the Mac.
 - The new version is written, unpacked and checked again (identifier, version, code signature of every file) in a folder beside the application that only your user can enter, never in a temporary folder another program could write to between the check and the install. It is then put in place of the running copy, and Bee restarts. A copy without the public key, or one that macOS runs from the download folder, offers the release page instead.
 - While Bee is signed ad hoc, each new version has a new signature: after an update macOS asks once to let it read `Bee Vault Key`.

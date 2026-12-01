@@ -86,7 +86,7 @@ final class AgentModel {
         if let override = ProcessInfo.processInfo.environment["BEE_AGENT_SOCKET"], !override.isEmpty { return override }
         #endif
         guard let model else { return "" }
-        return LocalSocket.path(inDataDirectory: model.environment.dataDirectory)
+        return LocalSocket.path(inDataDirectory: model.storage.dataDirectory)
     }
 
     // MARK: Listening
