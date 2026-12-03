@@ -2,7 +2,7 @@
 
 What changed in each version of Bee, newest first. The first version listed is the version the application is built as, and Bee shows this file under Help › What’s new in Bee.
 
-## 1.4.1 — 2026-11-30
+## 1.4.1 — 2026-12-03
 
 ### Changed
 
